@@ -11,9 +11,12 @@ from aiogram import Bot, Dispatcher, F
 from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TEST
 from aiogram.enums import ChatType
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import (TelegramAPIError, TelegramBadRequest, TelegramNetworkError,
+                                TelegramServerError, TelegramUnauthorizedError)
 from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import CallbackQuery, InlineKeyboardButton, LabeledPrice, Message, PreCheckoutQuery
+
+from aiogram.utils.token import TokenValidationError
 
 from account_link import AccountLinks, ID_PATTERN, OAUTH_PATH
 from menu import back, button, keyboard, show_panel, show_screen
@@ -63,7 +66,29 @@ def oauth_config():
     return AccountLinks("data/account_links.sqlite3", client_id, redirect_uri, key=data_key()), secret, port
 
 
+def startup(message):
+    # Fixed messages only; keep startup diagnostics visible even with APP_LOG_LEVEL=OFF.
+    print(f"[MichaelSwarm] {message}", flush=True)
+
+
+async def telegram_identity(bot):
+    for attempt in range(3):
+        try:
+            async with asyncio.timeout(8):
+                return await bot.me()
+        except TelegramUnauthorizedError:
+            raise SystemExit("Telegram отклонил BOT_TOKEN. Проверь токен и режим Telegram.") from None
+        except (TelegramNetworkError, TelegramServerError, TimeoutError):
+            if attempt == 2:
+                raise SystemExit("Telegram API недоступен после трёх попыток при запуске.") from None
+            startup("Telegram API временно недоступен. Повторяю проверку.")
+            await asyncio.sleep(2 ** (attempt + 1))
+        except TelegramAPIError:
+            raise SystemExit("Telegram API отклонил проверку getMe при запуске.") from None
+
+
 async def main():
+    startup("Процесс запущен. Проверяю настройки и хранилище.")
     token = required("BOT_TOKEN")
     group_id = required_id("ROBLOX_GROUP_ID")
     # Optional until the owner looks up their ID. Without it, no one can approve.
@@ -414,12 +439,19 @@ async def main():
             runner = None
             cleanup = asyncio.create_task(maintenance())
             try:
+                startup("Настройки и хранилище проверены. Проверяю Telegram API.")
+                identity = await telegram_identity(bot)
+                startup("Telegram API ответил на getMe.")
                 if oauth:
                     _, secret, port = oauth
-                    username = (await bot.me()).username
-                    if not username:
+                    if not identity.username:
                         raise SystemExit("Не удалось определить username Telegram-бота.")
-                    runner = await start_login_server(links, secret, session, username, port)
+                    try:
+                        runner = await start_login_server(links, secret, session, identity.username, port)
+                    except OSError:
+                        raise SystemExit(f"Не удалось открыть внутренний порт {port} для Roblox OAuth. Проверь PORT и занятость порта.") from None
+                    startup(f"Roblox OAuth слушает внутренний порт {port}.")
+                startup("Начинаю получать обновления Telegram (polling).")
                 await dp.start_polling(bot, close_bot_session=False, allowed_updates=dp.resolve_used_update_types())
             finally:
                 cleanup.cancel()
@@ -439,6 +471,8 @@ if __name__ == "__main__":
         logging.getLogger(library).setLevel(100)
     try:
         asyncio.run(main())
+    except TokenValidationError:
+        raise SystemExit("BOT_TOKEN имеет неверный формат. Проверь поле Bot Token на Bothost.") from None
     except StorageError as exc:
         raise SystemExit(str(exc)) from None
     except sqlite3.Error:
