@@ -53,22 +53,22 @@ def screen(name, group_id, linked=None, test_checkout=False, support_id=None, pr
             rows = [[button("🔗 Привязать Roblox", "link", "primary")]]
         rows += [[button("📋 Мои данные", "data"), button("Удалить мои данные", "delete")]]
         return f"👤 <b>Мой аккаунт</b>\n\n{status}", keyboard(*rows, [back()])
-    documents = [button("Конфиденциальность", "privacy"), button("Условия", "terms")]
     if name in {"privacy", "terms"}:
         title, url = ("Условия", terms) if name == "terms" else ("Конфиденциальность", privacy)
         selected = InlineKeyboardButton(text=title, url=url)
-        return f"📄 <b>{selected.text}</b>", keyboard([selected], [back()])
+        return f"📄 <b>{selected.text}</b>", keyboard([selected], [button("‹ Помощь", "help")], [back()])
     if name == "help":
         contact = f'\nМожно также написать <a href="tg://user?id={support_id}">администратору</a>.' if support_id else ""
         return ("💬 <b>Помощь и оплата</b>\n\n"
                 f"Разработчик: {DEVELOPER}\nПоддержка: {SUPPORT}\n"
                 "Не присылай пароли, токены или коды входа." + contact,
-                keyboard(documents, [back()]))
+                keyboard([button("📄 Политика конфиденциальности", "privacy")],
+                         [button("📄 Условия использования", "terms")], [back()]))
     return (
         "<b>HYBRIDS</b>  ·  🎟 <b>Пропуск</b>\n\n"
         "Вход в закрытую игру Roblox.\nВсё нужное — в меню ниже.",
         keyboard([button("🎟 Пропуск", "pass", "primary")],
-                 [button("👤 Мой аккаунт", "profile"), button("💬 Помощь", "help")], documents),
+                 [button("👤 Мой аккаунт", "profile"), button("💬 Помощь", "help")]),
     )
 
 

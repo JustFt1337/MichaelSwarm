@@ -3,6 +3,7 @@ import logging
 import os
 import re
 import sqlite3
+from html import escape
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -139,10 +140,6 @@ async def main():
                     raise
 
         async def render(message, name, telegram_id, *, edit=False, refresh=False):
-            if name in {"privacy", "terms"} and not await documents.available():
-                await panel(message, "Документы сейчас недоступны. Обратись в помощь.",
-                            keyboard([button("💬 Помощь", "help")], [back()]), edit=edit)
-                return
             linked = links.linked_roblox(telegram_id, touch=(name == "profile")) if links else None
             profile = None
             if name == "profile" and linked:
@@ -162,11 +159,12 @@ async def main():
             if not ticket:
                 await panel(message, "Сейчас много запросов. Попробуй позже.", keyboard([back()]), edit=edit)
                 return
-            rows = [[InlineKeyboardButton(text="Конфиденциальность", url=privacy),
-                     InlineKeyboardButton(text="Условия", url=terms)]] if docs else []
-            rows += [[button("Продолжить" if docs else "Подтвердить", f"ok:{action}:{ticket}"),
-                      button("Отмена", f"no:{action}:{ticket}")]]
-            await panel(message, text, keyboard(*rows), edit=edit)
+            if docs:
+                text += (f'\n\n<a href="{escape(privacy, quote=True)}">Политика конфиденциальности</a>'
+                         f' · <a href="{escape(terms, quote=True)}">Условия использования</a>')
+            await panel(message, text, keyboard(
+                [button("Продолжить" if docs else "Подтвердить", f"ok:{action}:{ticket}"),
+                 button("Отмена", f"no:{action}:{ticket}")]), edit=edit)
 
         async def show_link(message, telegram_id, *, edit=False):
             if links and links.linked_roblox(telegram_id):

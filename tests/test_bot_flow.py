@@ -10,6 +10,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.types import Update
 
 import main
+from privacy import PRIVACY_URL, TERMS_URL
 from account_link import LINK_IDLE, AccountLinks
 from roblox_profile import Profile
 from test_account_link import KEY, REDIRECT, query
@@ -55,9 +56,20 @@ class BotFlowTests(unittest.IsolatedAsyncioTestCase):
                                     return button.callback_data
                 self.fail("Missing button: " + prefix)
 
+            await update(7, "/start")
+            self.assertEqual([[b.callback_data for b in row] for row in sent[-1].reply_markup.inline_keyboard],
+                             [["hy:pass"], ["hy:profile", "hy:help"]])
+            await update(7, callback="hy:help")
+            self.assertEqual([[b.callback_data for b in row] for row in sent[-1].reply_markup.inline_keyboard],
+                             [["hy:privacy"], ["hy:terms"], ["hy:home"]])
             await update(7, "/privacy")
-            self.assertIn("privacy.html", sent[-1].reply_markup.inline_keyboard[0][0].url)
+            self.assertEqual(sent[-1].reply_markup.inline_keyboard[0][0].url, PRIVACY_URL)
+            await update(7, callback="hy:terms")
+            self.assertEqual(sent[-1].reply_markup.inline_keyboard[0][0].url, TERMS_URL)
             await update(7, "/roblox")
+            self.assertIn(PRIVACY_URL, sent[-1].text)
+            self.assertIn(TERMS_URL, sent[-1].text)
+            self.assertTrue(all(b.url is None for row in sent[-1].reply_markup.inline_keyboard for b in row))
             self.assertFalse(links.attempts)
             consent = action("hy:ok:consent:")
             await update(7, callback=action("hy:no:consent:"))

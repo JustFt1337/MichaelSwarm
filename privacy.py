@@ -7,9 +7,9 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-BASE = "https://justft1337.github.io/MichaelSwarm-legal"
-PRIVACY_URL = f"{BASE}/privacy.html"
-TERMS_URL = f"{BASE}/terms.html"
+BASE = "https://github.com/JustFt1337/MichaelSwarm-legal/blob/main"
+PRIVACY_URL = f"{BASE}/privacy.md"
+TERMS_URL = f"{BASE}/terms.md"
 SUPPORT = "tochnonesupersecretnayapochta@gmail.com"
 DEVELOPER = "6ImToGoodForYou7"
 
