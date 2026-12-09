@@ -10,10 +10,11 @@ from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestClient, TestServer
 from unittest.mock import patch
 
-from account_link import ATTEMPT_SECONDS, AccountLinks
+from account_link import ATTEMPT_SECONDS, BEGIN_INTERVAL, AccountLinks
 from roblox_login import login_app
 
 
+KEY = bytes(range(32))
 REDIRECT = "https://bot.example/roblox/callback"
 
 
@@ -26,9 +27,10 @@ class LinkTests(unittest.TestCase):
         folder = self.enterContext(tempfile.TemporaryDirectory())
         self.db = Path(folder) / "data" / "links.sqlite3"
         self.now = 0
-        self.links = AccountLinks(self.db, "test-app", REDIRECT, clock=lambda: self.now)
+        self.links = AccountLinks(self.db, "test-app", REDIRECT, key=KEY, clock=lambda: self.now)
 
     def stage(self, telegram_id, roblox_id):
+        self.now += BEGIN_INTERVAL
         params = query(self.links.begin(telegram_id))
         attempt = self.links.take_state(params["state"])
         self.assertIsNotNone(attempt)
@@ -39,12 +41,12 @@ class LinkTests(unittest.TestCase):
         return self.links.stage_confirmation(params["state"], roblox_id)
 
     def test_only_initiating_telegram_can_confirm_and_binding_persists(self):
-        ticket = self.stage(7, "1043097751")
+        ticket = self.stage(7, "919191000012345678")
         self.assertIsNone(self.links.linked_roblox(7))
         self.assertEqual(self.links.confirm(ticket, 8), ("invalid", None))
-        self.assertEqual(self.links.confirm(ticket, 7), ("linked", "1043097751"))
+        self.assertEqual(self.links.confirm(ticket, 7), ("linked", "919191000012345678"))
         self.assertEqual(self.links.confirm(ticket, 7), ("invalid", None))
-        self.assertEqual(AccountLinks(self.db, "test-app", REDIRECT).linked_roblox(7), "1043097751")
+        self.assertEqual(AccountLinks(self.db, "test-app", REDIRECT, key=KEY).linked_roblox(7), "919191000012345678")
 
     def test_conflicts_do_not_overwrite_either_account(self):
         self.assertEqual(self.links.confirm(self.stage(7, "42"), 7), ("linked", "42"))
@@ -55,13 +57,16 @@ class LinkTests(unittest.TestCase):
 
     def test_attempts_expire_and_are_replaced(self):
         first = query(self.links.begin(7))["state"]
+        self.assertIsNone(self.links.begin(7))
+        self.now += BEGIN_INTERVAL
         second = query(self.links.begin(7))["state"]
         self.assertIsNone(self.links.take_state(first))
         self.assertIsNotNone(self.links.take_state(second))
+        self.now += BEGIN_INTERVAL
         self.links.begin(7)
         self.assertIsNone(self.links.stage_confirmation(second, "42"))
         ticket = self.stage(7, "42")
-        self.now = ATTEMPT_SECONDS
+        self.now += ATTEMPT_SECONDS
         self.assertEqual(self.links.confirm(ticket, 7), ("invalid", None))
 
     def test_invalid_roblox_subject_never_gets_a_ticket(self):
@@ -72,7 +77,7 @@ class LinkTests(unittest.TestCase):
 class CallbackTests(unittest.IsolatedAsyncioTestCase):
     async def test_callback_exchanges_code_and_requires_telegram_confirmation(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
-        links = AccountLinks(Path(folder) / "db.sqlite3", "test-app", REDIRECT)
+        links = AccountLinks(Path(folder) / "db.sqlite3", "test-app", REDIRECT, key=KEY)
         params = query(links.begin(7))
         calls = []
 
@@ -114,3 +119,40 @@ class CallbackTests(unittest.IsolatedAsyncioTestCase):
                     response = await client.get("/roblox/callback", params=callback)
                     self.assertEqual(response.status, 400)
                     self.assertEqual(calls, ["token", "userinfo"])
+
+
+class IdentityTokenTests(unittest.IsolatedAsyncioTestCase):
+    async def test_signed_identity_requires_audience_nonce_and_matching_subject(self):
+        import json
+        import time
+        import jwt
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from roblox_login import ISSUER, OAuthError, Provider
+        from unittest.mock import AsyncMock
+
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        links = AccountLinks(Path(folder) / "db.sqlite3", "test-app", REDIRECT, key=KEY)
+        params = query(links.begin(7))
+        attempt = links.take_state(params["state"])
+        private = ec.generate_private_key(ec.SECP256R1())
+        public = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(private.public_key()))
+        public["kid"] = "test-key"
+        now = int(time.time())
+        claims = {"sub": "42", "iss": ISSUER, "aud": "test-app", "iat": now, "exp": now + 60, "nonce": attempt.nonce}
+
+        def token(values):
+            return {"access_token": "stub", "id_token": jwt.encode(values, private, algorithm="ES256", headers={"kid": "test-key"})}
+
+        async with ClientSession() as session:
+            provider = Provider(session, links, "mock-secret")
+            provider.request = AsyncMock(side_effect=[token(claims), {"keys": [public]}, {"sub": "42"}])
+            self.assertEqual(await provider.identify("mock-code", attempt), "42")
+            provider.request = AsyncMock(side_effect=[token(claims), {"sub": "43"}])
+            with self.assertRaises(OAuthError):
+                await provider.identify("mock-code", attempt)
+            provider.request = AsyncMock(return_value=token(dict(claims, nonce="wrong")))
+            with self.assertRaises(OAuthError):
+                await provider.identify("mock-code", attempt)
+            provider.request = AsyncMock(return_value=token(dict(claims, aud="wrong")))
+            with self.assertRaises(jwt.InvalidAudienceError):
+                await provider.identify("mock-code", attempt)

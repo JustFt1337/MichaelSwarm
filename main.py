@@ -15,7 +15,10 @@ from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import CallbackQuery, InlineKeyboardButton, LabeledPrice, Message, PreCheckoutQuery
 
 from account_link import AccountLinks, ID_PATTERN, OAUTH_PATH
-from menu import back, button, keyboard, show_screen
+from menu import back, button, keyboard, show_panel, show_screen
+from privacy import Actions, Documents, PRIVACY_URL, TERMS_URL, document_url
+from roblox_profile import PublicProfiles
+from storage import KEY_ENV, StorageError, parse_key
 from roblox import Roblox, RobloxError
 from roblox_login import start_login_server
 from stars import CURRENCY, PRICE, TestOrders
@@ -37,6 +40,10 @@ def required_id(name):
     return value
 
 
+def data_key():
+    return parse_key(os.environ.get(KEY_ENV))
+
+
 def oauth_config():
     names = ("ROBLOX_OAUTH_CLIENT_ID", "ROBLOX_OAUTH_CLIENT_SECRET", "ROBLOX_OAUTH_REDIRECT_URI")
     if not any(os.environ.get(name, "").strip() for name in names):
@@ -52,7 +59,7 @@ def oauth_config():
             raise ValueError
     except ValueError:
         raise SystemExit("PORT должен быть числом от 1 до 65535.") from None
-    return AccountLinks("data/account_links.sqlite3", client_id, redirect_uri), secret, port
+    return AccountLinks("data/account_links.sqlite3", client_id, redirect_uri, key=data_key()), secret, port
 
 
 async def main():
@@ -69,48 +76,127 @@ async def main():
     sandbox = mode == "test"
     if sandbox and not admin_id:
         raise SystemExit("Для тестовых счетов укажи ADMIN_TELEGRAM_ID из песочницы Telegram.")
-    orders = TestOrders("data/stars_test.sqlite3") if sandbox else None
+    try:
+        privacy = document_url(os.environ.get("PRIVACY_URL", PRIVACY_URL))
+        terms = document_url(os.environ.get("TERMS_URL", TERMS_URL))
+        profile_ttl = int(os.environ.get("PROFILE_CACHE_SECONDS", "300"))
+        if not 15 <= profile_ttl <= 900:
+            raise ValueError
+    except ValueError:
+        raise SystemExit("Проверь HTTPS-ссылки документов и PROFILE_CACHE_SECONDS (15–900).") from None
+    orders = TestOrders("data/stars_test.sqlite3", key=data_key()) if sandbox else None
     key = None if sandbox else required("ROBLOX_API_KEY")
     oauth = None if sandbox else oauth_config()
     links = oauth[0] if oauth else None
     dp = Dispatcher()
     dp.message.filter(F.chat.type == ChatType.PRIVATE)
+
+    @dp.errors()
+    async def safe_error(_event):
+        logger.warning("Ошибка обработки обновления Telegram; содержимое не записано.")
+        return True
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12)) as session:
         roblox = Roblox(session, key, group_id) if key else None
         approve_lock = asyncio.Lock()
+        profiles = PublicProfiles(session, profile_ttl)
+        documents = Documents(session, privacy, terms)
+        actions = Actions()
+
+        async def maintenance():
+            tick = 0
+            while True:
+                actions.prune()
+                profiles.prune()
+                if links:
+                    links.prune()
+                if tick % 6 == 0:
+                    try:
+                        if links:
+                            links.clean_storage()
+                        if orders:
+                            orders.prune()
+                    except (StorageError, sqlite3.Error):
+                        logger.warning("Не удалось очистить просроченные записи.")
+                tick += 1
+                await asyncio.sleep(10)
+
+        def remove_user(owner, *, everything):
+            if links:
+                links.unlink(owner)
+            if everything and orders:
+                orders.delete_user(owner)
+            actions.cancel(owner)
+            profiles.discard(owner)
 
         def may_test(telegram_id):
             return orders is not None and str(telegram_id) == admin_id
 
-        async def render(message, name, telegram_id, *, edit=False):
-            linked = links.linked_roblox(telegram_id) if links is not None else None
+        async def panel(message, text, markup, *, edit=False):
             try:
-                await show_screen(message, name, group_id, edit=edit, linked=linked,
-                                  test_checkout=may_test(telegram_id), support_id=admin_id)
+                await show_panel(message, text, markup, edit=edit)
             except TelegramBadRequest as exc:
                 if not edit or "message is not modified" not in str(exc).lower():
                     raise
 
-        async def show_link(message, telegram_id, *, edit=False):
-            if links is not None and links.linked_roblox(telegram_id):
-                await render(message, "profile", telegram_id, edit=edit)
+        async def render(message, name, telegram_id, *, edit=False, refresh=False):
+            if name in {"privacy", "terms"} and not await documents.available():
+                await panel(message, "Документы сейчас недоступны. Обратись в помощь.",
+                            keyboard([button("💬 Помощь", "help")], [back()]), edit=edit)
                 return
-            send = message.edit_text if edit else message.answer
-            if links is None:
+            linked = links.linked_roblox(telegram_id, touch=(name == "profile")) if links else None
+            profile = None
+            if name == "profile" and linked:
+                profile = await profiles.get(telegram_id, linked, refresh=refresh)
+                if links.linked_roblox(telegram_id) != linked:
+                    return  # Deleted or relinked during the request.
+            try:
+                await show_screen(message, name, group_id, edit=edit, linked=linked, profile=profile,
+                                  test_checkout=may_test(telegram_id), support_id=admin_id,
+                                  privacy=privacy, terms=terms)
+            except TelegramBadRequest as exc:
+                if not edit or "message is not modified" not in str(exc).lower():
+                    raise
+
+        async def prompt(message, owner, action, text, *, edit=False, docs=False):
+            ticket = actions.issue(owner, action)
+            if not ticket:
+                await panel(message, "Сейчас много запросов. Попробуй позже.", keyboard([back()]), edit=edit)
+                return
+            rows = [[InlineKeyboardButton(text="Конфиденциальность", url=privacy),
+                     InlineKeyboardButton(text="Условия", url=terms)]] if docs else []
+            rows += [[button("Продолжить" if docs else "Подтвердить", f"ok:{action}:{ticket}"),
+                      button("Отмена", f"no:{action}:{ticket}")]]
+            await panel(message, text, keyboard(*rows), edit=edit)
+
+        async def show_link(message, telegram_id, *, edit=False):
+            if links and links.linked_roblox(telegram_id):
+                await render(message, "profile", telegram_id, edit=edit)
+            elif not links:
                 notice = ("В песочнице проверяем только оплату. Вход в Roblox отключён." if sandbox
                           else "Вход в Roblox пока недоступен.")
-                await send(notice, reply_markup=keyboard([back()]))
-                return
-            url = links.begin(telegram_id)
-            if url is None:
-                await send("Сейчас много запросов. Попробуй позже.", reply_markup=keyboard([back()]))
-                return
-            await send(
-                "Войди на сайте Roblox, затем подтверди привязку в Telegram. "
-                "Ссылка действует 10 минут — не пересылай её.",
-                reply_markup=keyboard(
-                    [InlineKeyboardButton(text="↗ Войти в Roblox", url=url, style="primary")], [back()]),
-            )
+                await panel(message, notice, keyboard([back()]), edit=edit)
+            elif not await documents.available():
+                await panel(message, "Документы сейчас недоступны. Вход приостановлен. Обратись в помощь.",
+                            keyboard([button("💬 Помощь", "help")], [back()]), edit=edit)
+            else:
+                await prompt(message, telegram_id, "consent",
+                             "<b>Привязка Roblox</b>\n\nБот получит ID Roblox через официальный вход "
+                             "и сохранит его вместе с ID Telegram в зашифрованной базе. "
+                             "Публичные имена и аватар нужны для карточки профиля; они кешируются только в памяти. "
+                             "Токены входа не сохраняются. Ознакомься с документами. Продолжать необязательно.",
+                             edit=edit, docs=True)
+
+        def data_text(owner):
+            linked = links.linked_roblox(owner) if links else None
+            status = f"Связка в базе: Telegram <code>{owner}</code> ↔ Roblox <code>{linked}</code>." if linked else "Активной связки нет."
+            test = "\nВ песочнице могут храниться только твои тестовые счета и подтверждения, до 7 дней после срока счёта." if orders else ""
+            return ("<b>Мои данные</b>\n\n" + status + test + "\n\nНезавершённый вход — до 10 минут в памяти. "
+                    "Профиль — только в памяти; OAuth-токены не сохраняются. "
+                    "Чат, Roblox и копии хостинга управляются отдельно.")
+
+        DELETE_TEXT = ("<b>Удалить мои данные?</b>\n\nБот удалит твою привязку, временные данные и, "
+                       "в песочнице, твои тестовые счета. Это не удаляет переписку Telegram, "
+                       "данные Roblox или уже созданные резервные копии.")
 
         @dp.message(CommandStart())
         async def start(message: Message, command: CommandObject):
@@ -124,23 +210,39 @@ async def main():
             if links is None:
                 await message.answer("Привязка Roblox пока не настроена.", reply_markup=keyboard([back()]))
                 return
-            result, roblox_id = links.confirm(args[5:], telegram_id)
-            if result == "linked":
-                await render(message, "profile", telegram_id)
+            ticket = args[5:]
+            subject = links.pending_subject(ticket, telegram_id)
+            if not subject:
+                await panel(message, "Ссылка больше не действует. Начни привязку заново.", keyboard([back()]))
                 return
-            notice = ("Этот Roblox-аккаунт или твой Telegram уже связан с другим аккаунтом."
-                      if result == "conflict" else "Ссылка больше не действует. Начни привязку заново.")
-            await message.answer(notice, reply_markup=keyboard([back()]))
+            await panel(message, f"Будет привязан Roblox ID <code>{subject}</code>. Продолжай только если это твой аккаунт.",
+                        keyboard([button("Подтвердить привязку", f"bind:{ticket}")],
+                                 [button("Отменить", f"unbind_ticket:{ticket}")]))
 
         @dp.message(Command("roblox"))
         async def link_roblox(message: Message):
             if message.from_user:
                 await show_link(message, message.from_user.id)
 
-        @dp.message(Command("paysupport"))
+        @dp.message(Command("help", "paysupport"))
         async def pay_support(message: Message):
             if message.from_user:
                 await render(message, "help", message.from_user.id)
+
+        @dp.message(Command("privacy", "terms"))
+        async def legal(message: Message, command: CommandObject):
+            if message.from_user:
+                await render(message, command.command.lower(), message.from_user.id)
+
+        @dp.message(Command("my_data", "delete_my_data"))
+        async def personal_data(message: Message, command: CommandObject):
+            if not message.from_user:
+                return
+            owner = message.from_user.id
+            if command.command.lower() == "my_data":
+                await panel(message, data_text(owner), keyboard([back()]))
+            else:
+                await prompt(message, owner, "delete", DELETE_TEXT)
 
         @dp.callback_query(F.data.startswith("hy:"), F.message.chat.type == ChatType.PRIVATE)
         async def navigate(query: CallbackQuery):
@@ -162,9 +264,79 @@ async def main():
                     prices=[LabeledPrice(label="Тестовый пропуск", amount=PRICE)],
                     start_parameter="hybrids_test_pass",
                 )
+            elif action.startswith(("bind:", "unbind_ticket:")):
+                kind, ticket = action.split(":", 1)
+                if links and kind == "unbind_ticket" and links.pending_subject(ticket, telegram_id):
+                    links.cancel(telegram_id)
+                    actions.cancel(telegram_id)
+                    await render(query.message, "profile", telegram_id, edit=True)
+                    return
+                result = links.confirm(ticket, telegram_id)[0] if links and kind == "bind" else "invalid"
+                if result == "linked":
+                    actions.cancel(telegram_id)
+                    await render(query.message, "profile", telegram_id, edit=True)
+                    return
+                notice = ("Этот Roblox-аккаунт или твой Telegram уже связан с другим аккаунтом." if result == "conflict"
+                          else "Ссылка больше не действует. Начни привязку заново.")
+                await panel(query.message, notice, keyboard([back()]), edit=True)
             elif action == "link":
                 await show_link(query.message, telegram_id, edit=True)
-            elif action in {"home", "pass", "profile", "help"}:
+            elif action == "refresh":
+                await render(query.message, "profile", telegram_id, edit=True, refresh=True)
+            elif action == "data":
+                await panel(query.message, data_text(telegram_id), keyboard([back()]), edit=True)
+            elif action == "delete":
+                await prompt(query.message, telegram_id, "delete", DELETE_TEXT, edit=True)
+            elif action == "unlink" and links and links.linked_roblox(telegram_id):
+                await prompt(query.message, telegram_id, "unlink",
+                             "<b>Отвязать Roblox?</b>\n\nЭто удалит связь в боте, но не исключит из группы "
+                             "и не отзовёт разрешения приложения. Отозвать их можно отдельно в настройках Roblox (Подключённые приложения).",
+                             edit=True)
+            elif action.startswith(("ok:", "no:")):
+                parts = action.split(":")
+                if len(parts) != 3:
+                    return
+                decision, kind, ticket = parts
+                if not actions.check(telegram_id, kind, ticket):
+                    await panel(query.message, "Подтверждение истекло или уже использовано.", keyboard([back()]), edit=True)
+                    return
+                if decision == "no":
+                    actions.cancel(telegram_id)
+                    if kind in {"consent", "login"} and links:
+                        links.cancel(telegram_id)
+                    await render(query.message, "profile", telegram_id, edit=True)
+                    return
+                if kind == "consent" and links:
+                    ready = await documents.available()
+                    if not actions.check(telegram_id, kind, ticket, consume=True):
+                        return  # Cancelled/replaced while the network check was running.
+                    if not ready:
+                        await panel(query.message, "Документы сейчас недоступны. Вход приостановлен. Обратись в помощь.",
+                                    keyboard([button("💬 Помощь", "help")], [back()]), edit=True)
+                        return
+                    if links.linked_roblox(telegram_id):
+                        await render(query.message, "profile", telegram_id, edit=True)
+                        return
+                    url = links.begin(telegram_id)
+                    text = ("Войди на сайте Roblox и подтверди свою привязку в Telegram. Ссылка действует 10 минут. Не пересылай её."
+                            if url else "Слишком много запросов. Попробуй позже.")
+                    rows = [[InlineKeyboardButton(text="↗ Войти в Roblox", url=url, style="primary")]] if url else []
+                    if url:
+                        ticket = actions.issue(telegram_id, "login")
+                        if ticket:
+                            rows.append([button("Отменить вход", f"no:login:{ticket}")])
+                    await panel(query.message, text, keyboard(*rows, [back()]), edit=True)
+                elif kind in {"delete", "unlink"} and actions.check(telegram_id, kind, ticket, consume=True):
+                    try:
+                        remove_user(telegram_id, everything=kind == "delete")
+                    except (StorageError, sqlite3.Error):
+                        await panel(query.message, "Не удалось подтвердить удаление. Попробуй снова или обратись в поддержку.",
+                                    keyboard([back()]), edit=True)
+                        return
+                    text = ("Данные удалены из активного хранилища бота. Переписка, системы Roblox и резервные копии не изменены."
+                            if kind == "delete" else "Аккаунт отвязан. Можно привязать другой. Разрешения в Roblox не изменены.")
+                    await panel(query.message, text, keyboard([button("👤 Мой аккаунт", "profile")], [back()]), edit=True)
+            elif action in {"home", "pass", "profile", "help", "privacy", "terms"}:
                 await render(query.message, action, telegram_id, edit=True)
 
         @dp.pre_checkout_query()
@@ -172,8 +344,8 @@ async def main():
             try:
                 ok = may_test(query.from_user.id) and orders.authorize(
                     query.invoice_payload, query.from_user.id, query.currency, query.total_amount, query.id)
-            except sqlite3.Error:
-                logger.exception("Could not validate test checkout")
+            except (StorageError, sqlite3.Error):
+                logger.warning("Could not validate test checkout")
                 ok = False
             if ok:
                 await query.answer(ok=True)
@@ -188,8 +360,8 @@ async def main():
             try:
                 result = orders.record(payment.invoice_payload, message.from_user.id, payment.currency,
                                        payment.total_amount, payment.telegram_payment_charge_id)
-            except sqlite3.Error:
-                logger.exception("Could not record test payment")
+            except (StorageError, sqlite3.Error):
+                logger.warning("Could not record test payment")
                 result = "invalid"
             if result == "paid":
                 await message.answer(f"✅ Тестовый платёж на {PRICE} ⭐ подтверждён. Доступ к Roblox не менялся.",
@@ -238,6 +410,7 @@ async def main():
 
         async with Bot(token, session=AiohttpSession(api=TEST) if sandbox else None) as bot:
             runner = None
+            cleanup = asyncio.create_task(maintenance())
             try:
                 if oauth:
                     _, secret, port = oauth
@@ -247,10 +420,26 @@ async def main():
                     runner = await start_login_server(links, secret, session, username, port)
                 await dp.start_polling(bot, close_bot_session=False, allowed_updates=dp.resolve_used_update_types())
             finally:
+                cleanup.cancel()
+                await asyncio.gather(cleanup, return_exceptions=True)
                 if runner:
                     await runner.cleanup()
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
-    asyncio.run(main())
+    os.umask(0o077)
+    level = os.environ.get("APP_LOG_LEVEL", "WARNING").upper()
+    if level not in {"WARNING", "ERROR", "OFF"}:
+        raise SystemExit("APP_LOG_LEVEL: WARNING, ERROR или OFF.")
+    logging.basicConfig(level=100 if level == "OFF" else level)
+    for library in ("aiogram", "aiogram.event", "aiogram.dispatcher", "aiogram.middlewares",
+                    "aiohttp", "aiohttp.server", "aiohttp.access", "asyncio", "aiohttp.internal"):
+        logging.getLogger(library).setLevel(100)
+    try:
+        asyncio.run(main())
+    except StorageError as exc:
+        raise SystemExit(str(exc)) from None
+    except sqlite3.Error:
+        raise SystemExit("Не удалось открыть хранилище SQLite. Проверь доступ и состояние данных.") from None
+    except (aiohttp.ClientError, OSError, ValueError):
+        raise SystemExit("Ошибка запуска. Проверь конфигурацию, сеть и внутренний порт.") from None

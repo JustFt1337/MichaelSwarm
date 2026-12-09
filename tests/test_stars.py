@@ -6,13 +6,16 @@ from menu import screen
 from stars import CHECKOUT_SECONDS, CURRENCY, PRICE, TestOrders
 
 
+KEY = bytes(range(32))
+
+
 class StarsTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.path = Path(directory.name) / 'test.sqlite3'
         self.now = 100
-        self.orders = TestOrders(self.path, clock=lambda: self.now)
+        self.orders = TestOrders(self.path, key=KEY, clock=lambda: self.now)
         self.payload = self.orders.create(123)
 
     def test_payment_checks_owner_price_currency_and_freshness(self):
@@ -35,7 +38,7 @@ class StarsTests(unittest.TestCase):
         self.assertTrue(self.orders.authorize(*args[:4], 'checkout'))
         self.assertFalse(self.orders.authorize(*args[:4], 'another-checkout'))
         self.assertEqual(self.orders.record(*args), 'paid')
-        reopened = TestOrders(self.path, clock=lambda: self.now)
+        reopened = TestOrders(self.path, key=KEY, clock=lambda: self.now)
         self.assertEqual(reopened.record(*args), 'duplicate')
         self.assertFalse(reopened.authorize(*args[:4], 'checkout'))
 
@@ -53,7 +56,7 @@ class MenuTests(unittest.TestCase):
         return [button.callback_data for row in markup.inline_keyboard for button in row]
 
     def test_home_and_pass_can_be_navigated_without_commands(self):
-        self.assertEqual(self.actions('home'), ['hy:pass', 'hy:profile', 'hy:help'])
+        self.assertEqual(self.actions('home'), ['hy:pass', 'hy:profile', 'hy:help', 'hy:privacy', 'hy:terms'])
         self.assertEqual(self.actions('pass'), ['hy:link', 'hy:home'])
         self.assertNotIn('hy:link', self.actions('pass', linked='42'))
         self.assertNotIn('hy:link', self.actions('profile', linked='42'))
