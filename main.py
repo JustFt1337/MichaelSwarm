@@ -147,8 +147,8 @@ async def main():
                 if links.linked_roblox(telegram_id) != linked:
                     return  # Deleted or relinked during the request.
             try:
-                await show_screen(message, name, group_id, edit=edit, linked=linked, profile=profile,
-                                  test_checkout=may_test(telegram_id), support_id=admin_id,
+                await show_screen(message, name, edit=edit, linked=linked, profile=profile,
+                                  test_checkout=may_test(telegram_id),
                                   privacy=privacy, terms=terms)
             except TelegramBadRequest as exc:
                 if not edit or "message is not modified" not in str(exc).lower():
@@ -161,9 +161,10 @@ async def main():
                 return
             if docs:
                 text += (f'\n\n<a href="{escape(privacy, quote=True)}">Политика конфиденциальности</a>'
-                         f' · <a href="{escape(terms, quote=True)}">Условия использования</a>')
+                         f'\n<a href="{escape(terms, quote=True)}">Условия использования</a>')
             await panel(message, text, keyboard(
-                [button("Продолжить" if docs else "Подтвердить", f"ok:{action}:{ticket}"),
+                [button("Продолжить" if docs else "Подтвердить", f"ok:{action}:{ticket}",
+                        "primary" if docs else "danger"),
                  button("Отмена", f"no:{action}:{ticket}")]), edit=edit)
 
         async def show_link(message, telegram_id, *, edit=False):
@@ -178,10 +179,8 @@ async def main():
                             keyboard([button("💬 Помощь", "help")], [back()]), edit=edit)
             else:
                 await prompt(message, telegram_id, "consent",
-                             "<b>Привязка Roblox</b>\n\nБот получит ID Roblox через официальный вход "
-                             "и сохранит его вместе с ID Telegram в зашифрованной базе. "
-                             "Публичные имена и аватар нужны для карточки профиля; они кешируются только в памяти. "
-                             "Токены входа не сохраняются. Ознакомься с документами. Продолжать необязательно.",
+                             "<b>Привязка Roblox</b>\n\nБот сохраняет связку Roblox ID и Telegram ID в зашифрованной базе. "
+                             "Имя и аватар для профиля остаются только в памяти. Токены входа не сохраняются.",
                              edit=edit, docs=True)
 
         def data_text(owner):
@@ -191,6 +190,10 @@ async def main():
             return ("<b>Мои данные</b>\n\n" + status + test + "\n\nНезавершённый вход — до 10 минут в памяти. "
                     "Профиль — только в памяти; OAuth-токены не сохраняются. "
                     "Чат, Roblox и копии хостинга управляются отдельно.")
+
+        async def show_data(message, owner, *, edit=False):
+            await panel(message, data_text(owner), keyboard(
+                [button("Удалить мои данные", "delete")], [back("Настройки", "settings")]), edit=edit)
 
         DELETE_TEXT = ("<b>Удалить мои данные?</b>\n\nБот удалит твою привязку, временные данные и, "
                        "в песочнице, твои тестовые счета. Это не удаляет переписку Telegram, "
@@ -213,9 +216,9 @@ async def main():
             if not subject:
                 await panel(message, "Ссылка больше не действует. Начни привязку заново.", keyboard([back()]))
                 return
-            await panel(message, f"Будет привязан Roblox ID <code>{subject}</code>. Продолжай только если это твой аккаунт.",
-                        keyboard([button("Подтвердить привязку", f"bind:{ticket}")],
-                                 [button("Отменить", f"unbind_ticket:{ticket}")]))
+            await panel(message, f"<b>Это твой аккаунт?</b>\n\nRoblox ID: <code>{subject}</code>",
+                        keyboard([button("Привязать", f"bind:{ticket}", "primary"),
+                                  button("Отмена", f"unbind_ticket:{ticket}")]))
 
         @dp.message(Command("roblox"))
         async def link_roblox(message: Message):
@@ -238,7 +241,7 @@ async def main():
                 return
             owner = message.from_user.id
             if command.command.lower() == "my_data":
-                await panel(message, data_text(owner), keyboard([back()]))
+                await show_data(message, owner)
             else:
                 await prompt(message, owner, "delete", DELETE_TEXT)
 
@@ -282,7 +285,7 @@ async def main():
             elif action == "refresh":
                 await render(query.message, "profile", telegram_id, edit=True, refresh=True)
             elif action == "data":
-                await panel(query.message, data_text(telegram_id), keyboard([back()]), edit=True)
+                await show_data(query.message, telegram_id, edit=True)
             elif action == "delete":
                 await prompt(query.message, telegram_id, "delete", DELETE_TEXT, edit=True)
             elif action == "unlink" and links and links.linked_roblox(telegram_id):
@@ -302,7 +305,10 @@ async def main():
                     actions.cancel(telegram_id)
                     if kind in {"consent", "login"} and links:
                         links.cancel(telegram_id)
-                    await render(query.message, "profile", telegram_id, edit=True)
+                    if kind == "delete":
+                        await show_data(query.message, telegram_id, edit=True)
+                    else:
+                        await render(query.message, "settings" if kind == "unlink" else "profile", telegram_id, edit=True)
                     return
                 if kind == "consent" and links:
                     ready = await documents.available()
@@ -316,14 +322,12 @@ async def main():
                         await render(query.message, "profile", telegram_id, edit=True)
                         return
                     url = links.begin(telegram_id)
-                    text = ("Войди на сайте Roblox и подтверди свою привязку в Telegram. Ссылка действует 10 минут. Не пересылай её."
+                    text = ("<b>Вход в Roblox</b>\n\nПосле входа вернись в Telegram и подтверди привязку. Ссылка действует 10 минут — не пересылай её."
                             if url else "Слишком много запросов. Попробуй позже.")
                     rows = [[InlineKeyboardButton(text="↗ Войти в Roblox", url=url, style="primary")]] if url else []
-                    if url:
-                        ticket = actions.issue(telegram_id, "login")
-                        if ticket:
-                            rows.append([button("Отменить вход", f"no:login:{ticket}")])
-                    await panel(query.message, text, keyboard(*rows, [back()]), edit=True)
+                    ticket = actions.issue(telegram_id, "login") if url else None
+                    rows.append([button("Отменить вход", f"no:login:{ticket}") if ticket else back()])
+                    await panel(query.message, text, keyboard(*rows), edit=True)
                 elif kind in {"delete", "unlink"} and actions.check(telegram_id, kind, ticket, consume=True):
                     try:
                         remove_user(telegram_id, everything=kind == "delete")
@@ -333,8 +337,8 @@ async def main():
                         return
                     text = ("Данные удалены из активного хранилища бота. Переписка, системы Roblox и резервные копии не изменены."
                             if kind == "delete" else "Аккаунт отвязан. Можно привязать другой. Разрешения в Roblox не изменены.")
-                    await panel(query.message, text, keyboard([button("👤 Мой аккаунт", "profile")], [back()]), edit=True)
-            elif action in {"home", "pass", "profile", "help", "privacy", "terms"}:
+                    await panel(query.message, text, keyboard([back("Мой аккаунт", "profile")]), edit=True)
+            elif action in {"home", "pass", "profile", "settings", "help", "privacy", "terms"}:
                 await render(query.message, action, telegram_id, edit=True)
 
         @dp.pre_checkout_query()

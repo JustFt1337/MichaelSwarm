@@ -52,13 +52,13 @@ class StarsTests(unittest.TestCase):
 
 class MenuTests(unittest.TestCase):
     def actions(self, name, **settings):
-        _, markup = screen(name, '329331769', **settings)
+        _, markup = screen(name, **settings)
         return [button.callback_data for row in markup.inline_keyboard for button in row]
 
     def test_home_and_pass_can_be_navigated_without_commands(self):
         self.assertEqual(self.actions('home'), ['hy:pass', 'hy:profile', 'hy:help'])
-        self.assertEqual(self.actions('pass'), ['hy:link', 'hy:home'])
-        self.assertNotIn('hy:link', self.actions('pass', linked='42'))
+        self.assertEqual(self.actions('pass'), ['hy:home'])
+        self.assertNotIn('⭐', screen('pass')[0])
         self.assertNotIn('hy:link', self.actions('profile', linked='42'))
 
     def test_test_invoice_is_hidden_by_default(self):
