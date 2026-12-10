@@ -48,9 +48,10 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
                              [back("Магазин", "shop")]))
         return (f"{title}\n\nПродажи пока закрыты. Оплата и выдача доступа ещё не запущены.",
                 keyboard([back("Магазин", "shop")]))
-    if name == "purchases":
+    if name in {"purchases", "purchases_profile"}:
+        destination = back("Профиль", "profile") if name == "purchases_profile" else back("Магазин", "shop")
         return ("🧾 <b>Мои покупки</b>\n\nИстория покупок пока находится в разработке.",
-                keyboard([back("Магазин", "shop")]))
+                keyboard([destination]))
     if name == "stats":
         return ("📊 <b>Статистика</b>\n\nВыберите проект. Оба раздела находятся в разработке.",
                 keyboard([button("🐝 Michael Swarm", "stats_game")],
@@ -62,7 +63,7 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
         return (f"<b>{title}</b>\n\n{description}\n\n🚧 Раздел в разработке.",
                 keyboard([back("Статистика", "stats")]))
     if name == "profile":
-        footer = [[button("Мои покупки", "purchases")],
+        footer = [[button("Мои покупки", "purchases_profile")],
                   [button("⚙ Настройки", "settings")], [back()]]
         if not linked:
             return ("👤 <b>Мой профиль</b>\n\nАккаунт Roblox ещё не привязан.",
