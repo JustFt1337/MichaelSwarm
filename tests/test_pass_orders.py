@@ -79,7 +79,8 @@ class PaymentFlowTests(unittest.IsolatedAsyncioTestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.store = PassOrders(Path(self.temp.name) / "orders.sqlite3", key=b"k" * 32)
-        self.roblox = SimpleNamespace(approve=AsyncMock(return_value=True), pending_request=AsyncMock(return_value="path"))
+        self.roblox = SimpleNamespace(approve=AsyncMock(return_value=True), pending_request=AsyncMock(return_value="path"),
+                                      is_member=AsyncMock(return_value=False))
         self.bot = SimpleNamespace(send_message=AsyncMock(), refund_star_payment=AsyncMock(return_value=True))
         self.ui = PassPayments(self.store, None, self.roblox, asyncio.Lock(), None, "999", "123",
                                "https://example.com/privacy", "https://example.com/terms", enabled=True, price=100)
@@ -98,6 +99,37 @@ class PaymentFlowTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(self.ui.deliver(self.bot, self.oid), self.ui.deliver(self.bot, self.oid))
         self.roblox.approve.assert_awaited_once_with("222")
         self.assertEqual(self.store.get(self.oid)["state"], "granted")
+
+    async def test_success_includes_game_and_chat_links(self):
+        self.paid()
+        await self.ui.deliver(self.bot, self.oid)
+        call = self.bot.send_message.await_args_list[0]
+        self.assertIn("Успешная оплата", call.args[1])
+        self.assertIn("<b>Обязательно вступите", call.args[1])
+        self.assertEqual(call.kwargs["parse_mode"], "HTML")
+        urls = [b.url for row in call.kwargs["reply_markup"].inline_keyboard for b in row]
+        self.assertEqual(urls, ["https://www.roblox.com/games/104426432505747/Michael-Swarm",
+                                "https://t.me/MichaelSwarm"])
+
+    async def test_member_cannot_checkout_existing_invoice(self):
+        self.ui.links = SimpleNamespace(linked_roblox=lambda owner: "222")
+        self.roblox.is_member.return_value = True
+        query = SimpleNamespace(invoice_payload="ms_pass_" + self.oid,
+                                from_user=SimpleNamespace(id=111), currency="XTR",
+                                total_amount=100, id="q", answer=AsyncMock())
+        await self.ui.checkout(query)
+        self.assertFalse(query.answer.await_args.kwargs["ok"])
+        self.roblox.pending_request.assert_not_awaited()
+        self.assertEqual(self.store.get(self.oid)["state"], "invoice")
+
+    async def test_member_cannot_create_new_invoice(self):
+        self.ui.links = SimpleNamespace(linked_roblox=lambda owner: "222")
+        self.ui.documents = SimpleNamespace(available=AsyncMock(return_value=True))
+        self.roblox.is_member.return_value = True
+        message = SimpleNamespace(answer=AsyncMock(), answer_invoice=AsyncMock(), widget=None, photo=None)
+        await self.ui.invoice(message, 111, "100", "222")
+        message.answer_invoice.assert_not_awaited()
+        self.roblox.pending_request.assert_not_awaited()
 
     async def test_no_request_and_refund(self):
         self.paid()
