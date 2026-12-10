@@ -98,6 +98,26 @@ class RewardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.referral_progress(10, "20"), 1)
         self.assertTrue(self.store.chat_blocked("20"))
 
+    async def test_reward_replaces_only_unapproved_invoice(self):
+        old = self.store.create(10, "20", 100)
+        self.buy(11, "21")
+        self.buy(12, "22")
+        self.assertTrue(self.store.reward_available(10, "20"))
+        self.assertFalse(self.store.authorize(old, 10, "20", "XTR", 100, "q", prefer_reward=True))
+        reward = self.store.create_reward(10, "20")
+        self.assertIsNone(self.store.get(old))
+        self.assertEqual(self.store.get(reward)["state"], "reward_ready")
+
+    async def test_authorized_invoice_is_not_cancelled_for_reward(self):
+        old = self.store.create(10, "20", 100)
+        self.assertTrue(self.store.authorize(old, 10, "20", "XTR", 100, "q"))
+        self.buy(11, "21")
+        self.buy(12, "22")
+        self.assertFalse(self.store.reward_available(10, "20"))
+        with self.assertRaises(OrderError):
+            self.store.create_reward(10, "20")
+        self.assertEqual(self.store.get(old)["state"], "authorized")
+
     async def test_refund_before_reward_delivery_blocks_approval(self):
         first = self.buy(11, "21")
         self.buy(12, "22")
