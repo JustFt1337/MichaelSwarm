@@ -6,6 +6,7 @@ from storage import EncryptedDB, StorageError
 
 RETENTION = 30 * 86400
 MAX_TEXT = 1200
+MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 MAX_MESSAGES = 24
 PAGE_SIZE = 8
 SCHEMA = """CREATE TABLE records (
@@ -58,13 +59,23 @@ class SupportTickets(EncryptedDB):
         return self._read(row)
 
     @staticmethod
-    def _text(text):
-        if not isinstance(text, str) or not text.strip() or len(text.strip()) > MAX_TEXT:
-            raise TicketError(f"Напишите сообщение от 1 до {MAX_TEXT} символов.")
-        return text.strip()
+    def _entry(role, now, text, attachment=None):
+        if not isinstance(text, str) or len(text.strip()) > MAX_TEXT or (not text.strip() and attachment is None):
+            raise TicketError(f"Напишите сообщение до {MAX_TEXT} символов или прикрепите файл.")
+        entry = [role, now, text.strip()]
+        if attachment is not None:
+            if not isinstance(attachment, dict):
+                raise TicketError("Некорректное вложение.")
+            kind, file_id, size = (attachment.get(k) for k in ("kind", "file_id", "size"))
+            if (kind not in {"photo", "document"} or not isinstance(file_id, str)
+                    or not 1 <= len(file_id) <= 1024 or not isinstance(size, int)
+                    or not 0 < size <= MAX_ATTACHMENT_BYTES):
+                raise TicketError("Принимаются изображения и файлы до 20 МБ.")
+            entry.append({"kind": kind, "file_id": file_id, "size": size})
+        return entry
 
-    def create(self, owner, text):
-        text = self._text(text)
+    def create(self, owner, text, *, attachment=None):
+        entry = self._entry("user", self.clock(), text, attachment)
         now = self.clock()
         with self.connect(write=True) as db:
             db.execute("DELETE FROM records WHERE updated<=?", (now - RETENTION,))
@@ -76,7 +87,7 @@ class SupportTickets(EncryptedDB):
             if db.execute("SELECT count(*) FROM records").fetchone()[0] >= 5000:
                 raise TicketError("Поддержка перегружена. Попробуйте позже.")
             ticket = secrets.token_hex(8)
-            record = {"ticket": ticket, "owner": str(owner), "messages": [["user", now, text]]}
+            record = {"ticket": ticket, "owner": str(owner), "messages": [entry]}
             self._save(db, record, False, now, new=True)
             return ticket
 
@@ -98,8 +109,7 @@ class SupportTickets(EncryptedDB):
                               (*args, PAGE_SIZE + 1, max(0, min(int(offset), 5000)))).fetchall()
             return [self._read(row) for row in rows[:PAGE_SIZE]], len(rows) > PAGE_SIZE
 
-    def append(self, ticket, owner, text, *, admin=False):
-        text = self._text(text)
+    def append(self, ticket, owner, text, *, admin=False, attachment=None):
         now = self.clock()
         with self.connect(write=True) as db:
             record = self._find(db, ticket, owner, admin)
@@ -111,7 +121,7 @@ class SupportTickets(EncryptedDB):
                 raise TicketError("Лимит переписки достигнут. Закройте обращение и создайте новое.")
             if messages[-1][0] == role and messages[-1][1] > now - 10:
                 raise TicketError("Подождите 10 секунд перед следующим сообщением.")
-            messages.append([role, now, text])
+            messages.append(self._entry(role, now, text, attachment))
             self._save(db, record, False, now)
             return record["owner"]
 
