@@ -8,6 +8,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPrevie
 from privacy import PRIVACY_URL, SUPPORT, TERMS_URL
 from stars import PRICE
 from pass_access import access_rows
+from referrals import price_label, price_description
 from roblox_profile import avatar_url
 from ui_v2 import media_panel, profile_widget, retire_panel, rich_html, simple_profile_widget, try_profile_widget, try_rich
 
@@ -31,11 +32,11 @@ def link(text, url):
 def screen(name, *, linked=None, test_checkout=False, profile=None,
            privacy=PRIVACY_URL, terms=TERMS_URL, support_enabled=False, is_admin=False,
            live_price=None, orders_enabled=False, member=None, access_checked=False,
-           referral_enabled=False, base_price=None, reward_available=False):
+           referral_enabled=False, base_price=None, reward_available=False, discount_percent=20):
     referral_rows = ([[InlineKeyboardButton(text="🎁 Пригласи друзей", callback_data="ref:home")]]
                      if referral_enabled else [])
-    price_text = (f"По приглашению: {live_price} ⭐ вместо {base_price} ⭐"
-                  if live_price and base_price and live_price < base_price else f"Стоимость: {live_price} ⭐")
+    price_text = price_description(live_price, base_price or live_price, discount_percent) if live_price else ""
+    buy_label = price_label(live_price, base_price or live_price, discount_percent) if live_price else ""
     if name == "welcome":
         return ("🌟 <b>Добро пожаловать в официального бота Michael Swarm!</b>\n\n"
                 "Это официальный бот игрового проекта. Привяжите аккаунт Roblox, "
@@ -68,7 +69,7 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
                     keyboard([InlineKeyboardButton(text="Получить бесплатно", callback_data="ref:home", style="primary")],
                              [back("Магазин", "shop")]))
         if live_price:
-            rows = ([InlineKeyboardButton(text=f"Купить · {live_price} ⭐", callback_data="pay:buy", style="primary")]
+            rows = ([InlineKeyboardButton(text=f"Купить · {buy_label}", callback_data="pay:buy", style="primary")]
                     if linked else [button("Привязать Roblox", "link", "primary")])
             return (f"{title}\n\nРазовая покупка для привязанного Roblox-аккаунта. "
                     f"{price_text}.\n\nСначала подайте заявку в группу Roblox.",
