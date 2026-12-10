@@ -57,6 +57,40 @@ class TicketStoreTests(unittest.TestCase):
         self.store.delete_user(111)
         self.assertEqual(self.store.count_user(111), 0)
 
+    def test_attachment_history_and_access(self):
+        photo = {"kind": "photo", "file_id": "photo-reference-secret", "size": 1024}
+        document = {"kind": "document", "file_id": "doc-reference-secret", "size": 2048}
+        ticket = self.store.create(111, "", attachment=photo)
+        self.store.append(ticket, 999, "Ответ", admin=True, attachment=document)
+        self.assertIsNone(self.store.get(ticket, 222))
+        item = self.store.get(ticket, 111)
+        self.assertEqual(item["messages"][0][3], photo)
+        self.assertEqual(item["messages"][1][3], document)
+        self.assertNotIn(b"photo-reference-secret", self.path.read_bytes())
+        self.store.delete(ticket, 111)
+        self.assertIsNone(self.store.get(ticket, 999, admin=True))
+
+    def test_attachment_limits(self):
+        for attachment in (
+            {"kind": "video", "file_id": "id", "size": 1},
+            {"kind": "photo", "file_id": "id", "size": 21 * 1024 * 1024},
+            {"kind": "document", "file_id": "id", "size": None},
+        ):
+            with self.assertRaises(TicketError):
+                self.store.create(111, "", attachment=attachment)
+
+    def test_admin_pagination(self):
+        for owner in range(100, 118):
+            self.store.create(owner, "Question")
+            self.now += 1
+        first, more = self.store.list(999, admin=True, closed=False)
+        second, more2 = self.store.list(999, admin=True, closed=False, offset=8)
+        third, more3 = self.store.list(999, admin=True, closed=False, offset=16)
+        self.assertEqual((len(first), len(second), len(third)), (8, 8, 2))
+        self.assertTrue(more and more2)
+        self.assertFalse(more3)
+        self.assertEqual(len({x["ticket"] for x in first + second + third}), 18)
+
     def test_encrypted_at_rest_and_wrong_key(self):
         marker = "plain-text-marker-should-not-be-on-disk"
         ticket = self.store.create(111, marker)
@@ -78,6 +112,8 @@ class TicketUITests(unittest.IsolatedAsyncioTestCase):
         def callbacks(name, **kwargs):
             return [b.callback_data for row in screen(name, **kwargs)[1].inline_keyboard for b in row]
         self.assertIn("sup:new", callbacks("help", support_enabled=True))
+        rows = screen("help", support_enabled=True)[1].inline_keyboard
+        self.assertIn(["hy:faq", "hy:documents"], [[b.callback_data for b in row] for row in rows])
         self.assertNotIn("sup:new", callbacks("help"))
         self.assertNotIn("sup:alist:open:0", callbacks("home", support_enabled=True))
         self.assertIn("sup:alist:open:0", callbacks("home", support_enabled=True, is_admin=True))
