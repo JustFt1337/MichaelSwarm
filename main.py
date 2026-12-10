@@ -1,4 +1,5 @@
 import asyncio
+from collections import OrderedDict
 import logging
 import os
 import re
@@ -26,6 +27,7 @@ from storage import KEY_ENV, StorageError, parse_key
 from roblox import Roblox, RobloxError
 from roblox_login import start_login_server
 from stars import CURRENCY, PRICE, TestOrders
+from ui_v2 import compact_avatar
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +129,7 @@ async def main():
         profiles = PublicProfiles(session, profile_ttl)
         documents = Documents(session, privacy, terms)
         actions = Actions()
+        classic_users = OrderedDict()  # Bounded, process-local compatibility preference.
 
         async def maintenance():
             tick = 0
@@ -153,6 +156,8 @@ async def main():
                 orders.delete_user(owner)
             actions.cancel(owner)
             profiles.discard(owner)
+            if everything:
+                classic_users.pop(owner, None)
 
         def may_test(telegram_id):
             return orders is not None and str(telegram_id) == admin_id
@@ -167,14 +172,18 @@ async def main():
         async def render(message, name, telegram_id, *, edit=False, refresh=False):
             linked = links.linked_roblox(telegram_id, touch=(name == "profile")) if links else None
             profile = None
+            avatar_data = None
+            modern = telegram_id not in classic_users
             if name == "profile" and linked:
                 profile = await profiles.get(telegram_id, linked, refresh=refresh)
+                if modern and profile and profile.avatar:
+                    avatar_data = await compact_avatar(session, profile.avatar)
                 if links.linked_roblox(telegram_id) != linked:
                     return  # Deleted or relinked during the request.
             try:
                 await show_screen(message, name, edit=edit, linked=linked, profile=profile,
                                   test_checkout=may_test(telegram_id),
-                                  privacy=privacy, terms=terms)
+                                  privacy=privacy, terms=terms, modern=modern, avatar_data=avatar_data)
             except TelegramBadRequest as exc:
                 if not edit or "message is not modified" not in str(exc).lower():
                     raise
@@ -245,6 +254,20 @@ async def main():
             await panel(message, f"<b>Это твой аккаунт?</b>\n\nRoblox ID: <code>{subject}</code>",
                         keyboard([button("Привязать", f"bind:{ticket}", "primary"),
                                   button("Отмена", f"unbind_ticket:{ticket}")]))
+
+        @dp.message(Command("classic", "modern"))
+        async def interface_mode(message: Message, command: CommandObject):
+            if not message.from_user:
+                return
+            owner = message.from_user.id
+            if command.command.lower() == "classic":
+                classic_users[owner] = None
+                classic_users.move_to_end(owner)
+                if len(classic_users) > 2000:
+                    classic_users.popitem(last=False)
+            else:
+                classic_users.pop(owner, None)
+            await render(message, "home", owner)
 
         @dp.message(Command("emojis"))
         async def emoji_catalog(message: Message):
