@@ -45,6 +45,9 @@ class PassPayments:
         self.access = access
         self.referrals, self.discount = referrals, discount
 
+    def reward_available(self, owner, subject):
+        return bool(self.referrals and subject and self.store.reward_available(owner, subject))
+
     def quote(self, owner, subject):
         referrer = self.referrals.attribution(owner, subject) if self.referrals and subject else None
         return (discounted_price(self.price, self.discount), referrer) if referrer else (self.price, None)
@@ -154,6 +157,11 @@ class PassPayments:
         if member is not False:
             await message.answer("Не удалось проверить наличие доступа. Покупка временно недоступна.")
             return
+        if self.reward_available(owner, subject):
+            await self.display(message, "🎁 <b>Ваша бесплатная проходка уже доступна!</b>", 
+                               [[InlineKeyboardButton(text="Получить проходку бесплатно", callback_data="ref:home", style="primary")],
+                                [back("Магазин", "shop")]], edit=True)
+            return
         amount, referrer = self.quote(owner, subject)
         price_note = f"По приглашению: {amount} ⭐ вместо {self.price} ⭐" if referrer else f"Цена: {amount} ⭐"
         text = (f"🎟 <b>Пропуск в Michael Swarm</b>\n\n{price_note}\n"
@@ -196,7 +204,7 @@ class PassPayments:
             if str(amount) != price:
                 await message.answer("Цена изменилась. Откройте магазин заново.")
                 return
-            oid = self.store.create(owner, subject, amount, referrer=referrer)
+            oid = self.store.create(owner, subject, amount, referrer=referrer, prefer_reward=self.referrals is not None)
         except OrderError as exc:
             await message.answer(str(exc), reply_markup=keyboard([pb("Мои покупки", "list:0")]))
             return
@@ -227,7 +235,7 @@ class PassPayments:
                         pending = None
                     if pending and subject == self.linked(owner):
                         ok = self.store.authorize(oid, owner, subject, query.currency,
-                                                  query.total_amount, query.id)
+                                                  query.total_amount, query.id, prefer_reward=self.referrals is not None)
         except (StorageError, sqlite3.Error):
             logger.warning("Live checkout validation failed.")
         await query.answer(ok=ok, **({} if ok else {"error_message":
