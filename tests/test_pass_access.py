@@ -69,6 +69,47 @@ class AccessTests(unittest.IsolatedAsyncioTestCase):
 
 
 class MenuAccessTests(unittest.TestCase):
+    def test_compact_member_profile_exact_rows(self):
+        _, markup = screen("profile", linked="222", member=True, access_checked=True,
+                           referral_enabled=True)
+        rows = markup.inline_keyboard
+        self.assertEqual([[b.text for b in row] for row in rows], [
+            ["🎮 Игра", "💬 Чат"],
+            ["🌐 Профиль", "🛒 Покупки"],
+            ["🎁 Рефералка", "⚙️ Настройки"],
+            ["‹ В меню"],
+        ])
+        self.assertEqual([b.url for b in rows[0]], [GAME_URL, CHAT_URL])
+        self.assertEqual(rows[1][0].url, "https://www.roblox.com/users/222/profile")
+        self.assertEqual(rows[1][1].callback_data, "hy:purchases_profile")
+        self.assertEqual(rows[2][0].callback_data, "ref:home")
+        self.assertEqual(rows[2][1].callback_data, "hy:settings")
+        self.assertEqual(rows[3][0].callback_data, "hy:home")
+
+    def test_profile_without_referral_keeps_settings(self):
+        _, markup = screen("profile", linked="222", member=True, access_checked=True)
+        rows = markup.inline_keyboard
+        self.assertEqual([len(row) for row in rows], [2, 2, 1, 1])
+        self.assertEqual(rows[2][0].callback_data, "hy:settings")
+        self.assertNotIn("ref:home", [b.callback_data for row in rows for b in row])
+
+    def test_profile_without_verified_access_hides_game_and_chat(self):
+        for linked, member in [("222", False), ("222", None), (None, None)]:
+            for referral_enabled in (False, True):
+                with self.subTest(linked=linked, member=member, referral_enabled=referral_enabled):
+                    _, markup = screen("profile", linked=linked, member=member,
+                                       access_checked=bool(linked), referral_enabled=referral_enabled)
+                    rows = markup.inline_keyboard
+                    buttons = [b for row in rows for b in row]
+                    self.assertNotIn(GAME_URL, [b.url for b in buttons])
+                    self.assertNotIn(CHAT_URL, [b.url for b in buttons])
+                    self.assertTrue(all(1 <= len(row) <= 2 for row in rows))
+                    self.assertIn("hy:settings", [b.callback_data for b in buttons])
+                    self.assertIn("hy:purchases_profile", [b.callback_data for b in buttons])
+                    self.assertIn("hy:shop" if linked else "hy:link",
+                                  [b.callback_data for b in buttons])
+                    self.assertEqual(rows[-1][0].callback_data, "hy:home")
+
     def test_member_cannot_buy_and_has_access_links(self):
         for name in ("pass", "profile"):
             text, markup = screen(name, linked="222", member=True, access_checked=True, live_price=100)
