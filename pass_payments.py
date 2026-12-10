@@ -1,0 +1,315 @@
+"""Stars checkout and fulfilment UI; production sales are explicitly opt-in."""
+import asyncio
+import logging
+import re
+import sqlite3
+
+import aiohttp
+from aiogram import F
+from aiogram.enums import ChatType
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
+from aiogram.filters import Command
+from aiogram.types import InlineKeyboardButton, LabeledPrice, Message
+
+from menu import back, button, keyboard, link, show_panel
+from pass_orders import CURRENCY, OrderError
+from roblox import RobloxError
+from storage import StorageError
+
+logger = logging.getLogger(__name__)
+OID = re.compile(r"[0-9a-f]{24}")
+PREFIX = "ms_pass_"
+LABELS = {
+    "invoice": "Счёт", "authorized": "Ожидает подтверждения оплаты",
+    "paid": "Оплачено", "delivering": "Выдаётся",
+    "awaiting_request": "Нужна заявка в группу", "review": "Нужна проверка",
+    "granted": "Доступ выдан", "refunding": "Возврат обрабатывается",
+    "refund_review": "Проверка возврата", "refunded": "Возвращено",
+    "cancelled": "Отменено",
+}
+FAILURES = (RobloxError, aiohttp.ClientError, TimeoutError, ValueError, TypeError, AttributeError)
+
+
+def pb(text, action, style=None):
+    return InlineKeyboardButton(text=text, callback_data=f"pay:{action}", style=style)
+
+
+class PassPayments:
+    def __init__(self, store, links, roblox, lock, documents, admin_id, group_id,
+                 privacy, terms, *, enabled=False, price=0):
+        self.store, self.links, self.roblox, self.lock = store, links, roblox, lock
+        self.documents, self.admin_id, self.group_id = documents, str(admin_id), group_id
+        self.privacy, self.terms, self.enabled, self.price = privacy, terms, enabled, price
+
+    def admin(self, owner):
+        return bool(self.admin_id) and str(owner) == self.admin_id
+
+    def linked(self, owner):
+        return self.links.linked_roblox(owner) if self.links else None
+
+    @staticmethod
+    def order_id(payload):
+        oid = payload[len(PREFIX):] if payload.startswith(PREFIX) else ""
+        return oid if OID.fullmatch(oid) else None
+
+    async def display(self, message, text, rows, *, edit=False):
+        try:
+            await show_panel(message, text, keyboard(*rows), edit=edit)
+        except TelegramBadRequest as exc:
+            if "message is not modified" not in str(exc).lower():
+                raise
+
+    async def notify(self, bot, target, text, rows):
+        if not target:
+            return False
+        try:
+            await bot.send_message(int(target), text, reply_markup=keyboard(*rows))
+            return True
+        except TelegramAPIError:
+            logger.warning("Payment notification was not delivered.")
+            return False
+
+    async def list_orders(self, message, owner, *, admin=False, offset=0, edit=False):
+        if admin and not self.admin(owner):
+            return
+        orders, more = self.store.list(None if admin else owner, offset)
+        rows = [[pb(f"#{o['id'][:8]} · {o['amount']} ⭐ · {LABELS[o['state']]}",
+                    f"{'adminview' if admin else 'view'}:{o['id']}")] for o in orders]
+        navigation = []
+        prefix = "adminlist" if admin else "list"
+        if offset:
+            navigation.append(pb("‹", f"{prefix}:{max(0, offset - 8)}"))
+        if more:
+            navigation.append(pb("›", f"{prefix}:{offset + 8}"))
+        if navigation:
+            rows.append(navigation)
+        rows.append([back() if admin else back("Магазин", "shop")])
+        title = "🛡 <b>Заказы</b>" if admin else "🧾 <b>Мои покупки</b>"
+        await self.display(message, f"{title}\n\nСтраница {offset // 8 + 1}"
+                           + ("" if orders else "\n\nПокупок пока нет."), rows, edit=edit)
+
+    async def detail(self, message, owner, oid, *, admin=False, edit=False):
+        if admin and not self.admin(owner):
+            return
+        item = self.store.get(oid, None if admin else owner)
+        if not item:
+            await self.display(message, "Заказ недоступен.", [[back()]], edit=edit)
+            return
+        state = item["state"]
+        text = (f"🎟 <b>Заказ #{oid[:8]}</b>\n\nПропуск в Michael Swarm\n"
+                f"Стоимость: {item['amount']} ⭐\nСтатус: {LABELS[state]}\n"
+                f"Roblox ID: <code>{item['roblox']}</code>")
+        rows = []
+        if state == "awaiting_request":
+            text += "\n\nОтправьте заявку в группу Roblox, затем повторите выдачу."
+            rows.append([InlineKeyboardButton(text="Открыть группу Roblox",
+                         url=f"https://www.roblox.com/communities/{self.group_id}")])
+        if self.enabled and state in {"paid", "awaiting_request"}:
+            rows.append([pb("Выдать доступ" if admin else "Получить доступ",
+                            f"{'admindeliver' if admin else 'deliver'}:{oid}", "primary")])
+        if admin:
+            if state in {"paid", "awaiting_request", "review"}:
+                rows.append([pb("Возврат Stars", f"refund:{oid}", "danger")])
+            if state == "review":
+                text += "\n\nПроверь членство в Roblox вручную. Не повторяй выдачу вслепую."
+                rows.append([pb("Доступ подтверждён", f"resolve_granted:{oid}")])
+                rows.append([pb("Доступ не выдан", f"resolve_ungranted:{oid}")])
+            if state == "authorized":
+                text += "\n\nСверь транзакции Telegram: счёт мог быть оплачен с задержкой."
+            if state == "refund_review":
+                text += "\n\nПроверь фактический возврат в истории транзакций Telegram."
+        rows.append([button("Поддержка", "help")])
+        rows.append([pb("‹ К заказам", "adminlist:0" if admin else "list:0")])
+        await self.display(message, text, rows, edit=edit)
+
+    async def offer(self, message, owner):
+        subject = self.linked(owner)
+        if not self.enabled or not subject:
+            await message.answer("Для покупки нужна привязка Roblox и открытые продажи.",
+                                 reply_markup=keyboard([button("Профиль", "profile")], [back()]))
+            return
+        text = (f"🎟 <b>Пропуск в Michael Swarm</b>\n\nЦена: {self.price} ⭐\n"
+                f"Roblox ID: <code>{subject}</code>\n\n"
+                "Сначала отправьте заявку в группу Roblox. Оплата привязана к этому аккаунту. "
+                "Перед оплатой ознакомьтесь с документами.\n\n"
+                + link("Условия использования", self.terms) + "\n"
+                + link("Политика конфиденциальности", self.privacy))
+        await self.display(message, text, [
+            [InlineKeyboardButton(text="Открыть группу Roblox", url=f"https://www.roblox.com/communities/{self.group_id}")],
+            [pb(f"Принимаю · оплатить {self.price} ⭐", f"confirm:{self.price}:{subject}", "primary")],
+            [back("Магазин", "shop")]], edit=True)
+
+    async def invoice(self, message, owner, price, subject):
+        if not self.enabled or price != str(self.price) or subject != self.linked(owner):
+            await message.answer("Цена или привязка изменилась. Откройте магазин заново.")
+            return
+        if not await self.documents.available():
+            await message.answer("Документы недоступны. Оплата приостановлена.")
+            return
+        try:
+            async with asyncio.timeout(6):
+                async with self.lock:
+                    pending = await self.roblox.pending_request(subject)
+        except FAILURES:
+            await message.answer("Не удалось проверить заявку Roblox. Попробуйте позже.")
+            return
+        if not pending or subject != self.linked(owner):
+            await message.answer("Отправьте заявку в группу с привязанного аккаунта. Если уже состоите в группе, не оплачивайте повторно.")
+            return
+        try:
+            oid = self.store.create(owner, subject, self.price)
+        except OrderError as exc:
+            await message.answer(str(exc), reply_markup=keyboard([pb("Мои покупки", "list:0")]))
+            return
+        await message.answer_invoice(title="Пропуск Michael Swarm",
+                                     description="Разовый доступ для привязанного аккаунта Roblox.",
+                                     payload=PREFIX + oid, currency=CURRENCY, provider_token="",
+                                     prices=[LabeledPrice(label="Пропуск", amount=self.price)],
+                                     start_parameter="michaelswarm_pass")
+
+    async def checkout(self, query):
+        oid = self.order_id(query.invoice_payload)
+        owner = query.from_user.id
+        ok = False
+        try:
+            subject = self.linked(owner)
+            if self.enabled and oid and subject:
+                # The amount is the immutable invoice price, not today's configured price.
+                item = self.store.get(oid, owner)
+                if (item and item["roblox"] == subject and item["amount"] == query.total_amount
+                        and query.currency == CURRENCY and item["state"] in {"invoice", "authorized"}
+                        and item["expires"] > self.store.clock()):
+                    try:
+                        async with asyncio.timeout(4):
+                            async with self.lock:
+                                pending = await self.roblox.pending_request(subject)
+                    except FAILURES:
+                        pending = None
+                    if pending and subject == self.linked(owner):
+                        ok = self.store.authorize(oid, owner, subject, query.currency,
+                                                  query.total_amount, query.id)
+        except (StorageError, sqlite3.Error):
+            logger.warning("Live checkout validation failed.")
+        await query.answer(ok=ok, **({} if ok else {"error_message":
+                           "Счёт недействителен или заявка недоступна. Откройте магазин заново."}))
+
+    async def deliver(self, bot, oid):
+        if not self.enabled:
+            return
+        # The same lock is used by /approve, and the DB transition is atomic.
+        async with self.lock:
+            item = self.store.transition(oid, {"paid", "awaiting_request"}, "delivering")
+            if not item:
+                return
+            try:
+                async with asyncio.timeout(30):
+                    granted = await self.roblox.approve(item["roblox"])
+                state = "granted" if granted else "awaiting_request"
+            except FAILURES:
+                # A POST may have succeeded despite a timeout. No blind retry.
+                state = "review"
+            self.store.transition(oid, {"delivering"}, state)
+        text = ("✅ Оплата подтверждена. Заявка в Roblox принята." if state == "granted" else
+                "Оплата подтверждена. Не найдена заявка в группу Roblox; проверьте заявку или обратитесь в поддержку."
+                if state == "awaiting_request" else
+                "Оплата подтверждена. Выдача требует проверки администратором; повторно не оплачивайте.")
+        await self.notify(bot, item["owner"], text, [[pb("Открыть заказ", f"view:{oid}")]])
+        await self.notify(bot, self.admin_id, f"Заказ #{oid[:8]} · {LABELS[state]}",
+                          [[pb("Открыть заказ", f"adminview:{oid}")]])
+
+    async def successful(self, message):
+        if not message.from_user:
+            return
+        payment = message.successful_payment
+        owner = message.from_user.id
+        oid = self.order_id(payment.invoice_payload)
+        result = "invalid"
+        try:
+            if oid:
+                result = self.store.record(oid, owner, payment.currency, payment.total_amount,
+                                           payment.telegram_payment_charge_id)
+        except (StorageError, sqlite3.Error):
+            logger.warning("Live payment could not be recorded.")
+        if result == "paid":
+            await self.notify(message.bot, self.admin_id, f"Оплачен заказ #{oid[:8]}",
+                              [[pb("Открыть заказ", f"adminview:{oid}")]])
+            await message.answer("✅ Платёж сохранён. Не оплачивайте повторно.",
+                                 reply_markup=keyboard([pb("Открыть заказ", f"view:{oid}")]))
+            await self.deliver(message.bot, oid)
+        elif result == "invalid":
+            # Never grant on an unmatched receipt. Telegram transaction history is the
+            # authoritative reconciliation source if storage was unavailable.
+            await message.answer("Платёж получен, но не удалось сверить заказ. Не оплачивайте повторно. Обратитесь в поддержку /paysupport.")
+            await self.notify(message.bot, self.admin_id,
+                              "Несопоставленный платёж Stars. Сверь историю транзакций Telegram; доступ не выдан.",
+                              [[pb("Заказы", "adminlist:0")]])
+
+    async def refund(self, bot, oid):
+        async with self.lock:
+            item = self.store.transition(oid, {"paid", "awaiting_request", "review"}, "refunding")
+            if not item:
+                return
+            try:
+                async with asyncio.timeout(15):
+                    ok = await bot.refund_star_payment(user_id=int(item["owner"]),
+                                                       telegram_payment_charge_id=item["charge"])
+                state = "refunded" if ok else "refund_review"
+            except (TelegramAPIError, TimeoutError):
+                state = "refund_review"
+            self.store.transition(oid, {"refunding"}, state)
+        await self.notify(bot, item["owner"], f"Заказ #{oid[:8]} · {LABELS[state]}",
+                          [[pb("Открыть заказ", f"view:{oid}")]])
+
+    def register(self, dp):
+        @dp.message(Command("orders"))
+        async def admin_orders(message):
+            if message.from_user and self.admin(message.from_user.id):
+                await self.list_orders(message, message.from_user.id, admin=True)
+
+        @dp.callback_query(F.data.startswith("pay:"))
+        async def actions(query):
+            message, owner = query.message, query.from_user.id
+            if (not isinstance(message, Message) or message.chat.type != ChatType.PRIVATE
+                    or message.chat.id != owner):
+                await query.answer()
+                return
+            parts = query.data.split(":")
+            action = parts[1] if len(parts) > 1 else ""
+            admin = action in {"adminlist", "adminview", "admindeliver", "refund",
+                               "confirm_refund", "resolve_granted", "resolve_ungranted"}
+            if admin and not self.admin(owner):
+                await query.answer("Доступ запрещён.", show_alert=True)
+                return
+            await query.answer()
+            try:
+                if action == "buy" and len(parts) == 2:
+                    await self.offer(message, owner)
+                elif action == "confirm" and len(parts) == 4:
+                    await self.invoice(message, owner, parts[2], parts[3])
+                elif action in {"list", "adminlist"} and len(parts) == 3:
+                    if parts[2].isdigit() and len(parts[2]) <= 6:
+                        await self.list_orders(message, owner, admin=admin, offset=int(parts[2]), edit=True)
+                elif len(parts) == 3 and OID.fullmatch(parts[2]):
+                    oid = parts[2]
+                    item = self.store.get(oid, None if admin else owner)
+                    if not item:
+                        return
+                    if action in {"view", "adminview"}:
+                        await self.detail(message, owner, oid, admin=admin, edit=True)
+                    elif action in {"deliver", "admindeliver"}:
+                        await self.deliver(message.bot, oid)
+                        await self.detail(message, owner, oid, admin=admin, edit=True)
+                    elif action == "refund" and item["state"] in {"paid", "awaiting_request", "review"}:
+                        await self.display(message, "Возврат всей суммы Stars. Сначала вручную проверь, что доступ не выдан "
+                                           "или отозван. Возврат необратим.",
+                                           [[pb("Подтверждаю возврат", f"confirm_refund:{oid}", "danger")],
+                                            [pb("Отмена", f"adminview:{oid}")]], edit=True)
+                    elif action == "confirm_refund":
+                        await self.refund(message.bot, oid)
+                        await self.detail(message, owner, oid, admin=True, edit=True)
+                    elif action in {"resolve_granted", "resolve_ungranted"}:
+                        state = "granted" if action == "resolve_granted" else "awaiting_request"
+                        self.store.transition(oid, {"review"}, state)
+                        await self.detail(message, owner, oid, admin=True, edit=True)
+            except (StorageError, sqlite3.Error):
+                await message.answer("Не удалось обработать заказ. Не оплачивайте повторно; обратитесь в поддержку.")
