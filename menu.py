@@ -26,7 +26,7 @@ def link(text, url):
 
 
 def screen(name, *, linked=None, test_checkout=False, profile=None,
-           privacy=PRIVACY_URL, terms=TERMS_URL):
+           privacy=PRIVACY_URL, terms=TERMS_URL, support_enabled=False, is_admin=False):
     if name == "welcome":
         return ("🌟 <b>Добро пожаловать в Michael Swarm!</b>\n\n"
                 "Это официальный бот игрового проекта. Привяжите аккаунт Roblox, "
@@ -104,17 +104,22 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
                 f"Напишите на нашу почту:\n{escape(SUPPORT)}",
                 keyboard([back("Помощь", "help")]))
     if name == "help":
-        return ("💬 <b>Помощь</b>\n\nВозникли вопросы? Мы постараемся вам помочь.\n\n"
-                "Обращения в боте пока недоступны.",
-                keyboard([button("Связаться с поддержкой", "help_contact")],
-                         [button("Частые вопросы", "faq")],
+        rows = ([[InlineKeyboardButton(text="Создать обращение", callback_data="sup:new", style="primary")],
+                 [InlineKeyboardButton(text="Мои обращения", callback_data="sup:list:all:0")]]
+                if support_enabled else [[button("Связаться с поддержкой", "help_contact")]])
+        description = ("Создайте обращение, чтобы связаться с поддержкой и получить ответ прямо здесь."
+                       if support_enabled else "Пока система обращений в разработке. Связаться с поддержкой можно через контакт ниже.")
+        return ("💬 <b>Помощь</b>\n\nВозникли вопросы? Мы постараемся вам помочь.\n\n" + description,
+                keyboard(*rows, [button("Частые вопросы", "faq")],
                          [button("Правовые документы", "documents")], [back()]))
-    return ("🌟 <b>Добро пожаловать в Michael Swarm!</b>\n\n"
-            "Официальный бот игрового проекта.\n\n"
-            "🐝 Чем бы вы хотели заняться?",
-            keyboard([button("🛒 Магазин", "shop", "primary")],
-                     [button("📊 Статистика", "stats")],
-                     [button("👤 Профиль", "profile"), button("💬 Помощь", "help")]))
+    rows = [[button("🛒 Магазин", "shop", "primary")],
+            [button("📊 Статистика", "stats")],
+            [button("👤 Профиль", "profile"), button("💬 Помощь", "help")]]
+    if support_enabled and is_admin:
+        rows.append([InlineKeyboardButton(text="🛡 Админ-панель", callback_data="sup:alist:open:0")])
+    return ("🌟 <b>Добро пожаловать в официальный бот Michael Swarm!</b>\n\n"
+            "Управляйте аккаунтом, открывайте игровые возможности и следите за прогрессом.\n\n"
+            "🐝 Чем бы вы хотели заняться?", keyboard(*rows))
 
 
 async def show_screen(message, name, *, edit=False, avatar_data=None, **kwargs):
