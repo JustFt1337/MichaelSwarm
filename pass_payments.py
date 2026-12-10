@@ -14,7 +14,7 @@ from aiogram.types import InlineKeyboardButton, LabeledPrice, Message
 from menu import back, button, keyboard, link, show_panel
 from pass_orders import CURRENCY, OrderError
 from pass_access import access_rows
-from referrals import discounted_price
+from referrals import discounted_price, price_description, price_label
 from roblox import RobloxError
 from storage import StorageError
 
@@ -163,7 +163,7 @@ class PassPayments:
                                 [back("Магазин", "shop")]], edit=True)
             return
         amount, referrer = self.quote(owner, subject)
-        price_note = f"По приглашению: {amount} ⭐ вместо {self.price} ⭐" if referrer else f"Цена: {amount} ⭐"
+        price_note = price_description(amount, self.price, self.discount)
         text = (f"🎟 <b>Пропуск в Michael Swarm</b>\n\n{price_note}\n"
                 f"Roblox ID: <code>{subject}</code>\n\n"
                 "Сначала отправьте заявку в группу Roblox. Оплата привязана к этому аккаунту. "
@@ -173,7 +173,7 @@ class PassPayments:
                 + link("Политика конфиденциальности", self.privacy))
         await self.display(message, text, [
             [InlineKeyboardButton(text="Открыть группу Roblox", url=f"https://www.roblox.com/communities/{self.group_id}")],
-            [pb(f"Принимаю · оплатить {amount} ⭐", f"confirm:{amount}:{subject}", "primary")],
+            [pb(f"Принимаю · {price_label(amount, self.price, self.discount)}", f"confirm:{amount}:{subject}", "primary")],
             [back("Магазин", "shop")]], edit=True)
 
     async def invoice(self, message, owner, price, subject):
