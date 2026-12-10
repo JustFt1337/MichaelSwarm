@@ -3,6 +3,7 @@ import logging
 import re
 import sqlite3
 import time
+from datetime import datetime, timezone
 from html import escape
 
 from aiogram import F
@@ -18,6 +19,8 @@ from support_tickets import MAX_TEXT, PAGE_SIZE, TicketError
 logger = logging.getLogger(__name__)
 PROMPT_TTL = 300
 TICKET_ID = re.compile(r"[0-9a-f]{16}")
+HISTORY_LIMIT = 3400
+HISTORY_BATCH = 5
 
 
 def sb(text, action, style=None):
@@ -27,6 +30,28 @@ def sb(text, action, style=None):
 def private(message):
     return (isinstance(message, Message) and message.from_user is not None
             and message.chat.type == ChatType.PRIVATE and message.chat.id == message.from_user.id)
+
+
+def history_pages(messages, *, admin=False):
+    """Keep full messages together and below Telegram's UTF-16 text limit."""
+    pages, group, units = [], [], 0
+    for index, entry in enumerate(messages):
+        role, stamp, text = entry[:3]
+        sender = "Поддержка" if role == "admin" else "Пользователь" if admin else "Вы"
+        date = datetime.fromtimestamp(stamp, timezone.utc).strftime("%d.%m %H:%M")
+        header = f"{sender} · {date} UTC"
+        attachment = entry[3] if len(entry) > 3 else None
+        suffix = ("\n📎 " + ("Фото" if attachment["kind"] == "photo" else "Файл")) if attachment else ""
+        plain = f"{header}\n{text}{suffix}"
+        size = len(plain.encode("utf-16-le")) // 2 + 4
+        if group and (len(group) >= HISTORY_BATCH or units + size > HISTORY_LIMIT):
+            pages.append(group)
+            group, units = [], 0
+        group.append((index, f"<b>{escape(header)}</b>\n{escape(text)}{suffix}", attachment))
+        units += size
+    if group:
+        pages.append(group)
+    return pages
 
 
 class SupportUI:
@@ -68,8 +93,7 @@ class SupportUI:
                 "Новое сообщение в поддержке" if admin else "Поддержка ответила на ваше обращение")
         try:
             await bot.send_message(int(target), f"{text} · #{ticket[:8]}",
-                                   reply_markup=keyboard([sb("Открыть обращение", f"{action}:{ticket}")]),
-                                   protect_content=True)
+                                   reply_markup=keyboard([sb("Открыть обращение", f"{action}:{ticket}")]))
             return True
         except TelegramAPIError:
             logger.warning("Support notification could not be delivered.")
@@ -101,8 +125,8 @@ class SupportUI:
             pagination.append(sb("›", f"{prefix}:{mode}:{offset + PAGE_SIZE}"))
         if pagination:
             rows.append(pagination)
-        rows.append([sb("Открытые", f"{prefix}:open:0"), sb("Закрытые", f"{prefix}:closed:0")])
-        rows.append([sb("Все обращения", f"{prefix}:all:0")])
+        rows.append([sb("Открытые", f"{prefix}:open:0"), sb("Закрытые", f"{prefix}:closed:0"),
+                     sb("Все", f"{prefix}:all:0")])
         if not admin:
             rows.append([sb("Создать обращение", "new", "primary")])
         rows.append([back()])
@@ -118,31 +142,40 @@ class SupportUI:
                                edit=edit)
             return
         messages = item["messages"]
-        index = len(messages) - 1 if index is None else max(0, min(index, len(messages) - 1))
-        role, _, text = messages[index][:3]
-        attachment = messages[index][3] if len(messages[index]) > 3 else None
-        sender = "Поддержка" if role == "admin" else "Пользователь" if admin else "Вы"
+        pages = history_pages(messages, admin=admin)
+        # Keep legacy callback indices working: locate the page containing that message.
+        page = len(pages) - 1
+        if index is not None:
+            index = max(0, min(index, len(messages) - 1))
+            page = next((i for i, group in enumerate(pages) if group[0][0] <= index <= group[-1][0]), page)
+        group = pages[page]
         state = "Закрыто" if item["closed"] else "Открыто"
-        body = (f"💬 <b>Обращение #{ticket[:8]}</b>\n\nСтатус: {state}\n"
-                f"Сообщение {index + 1} из {len(messages)} · {sender}\n\n{escape(text)}")
+        body = (f"💬 <b>Обращение #{ticket[:8]}</b>\nСтатус: {state} · {page + 1}/{len(pages)}\n\n"
+                + "\n\n".join(text for _, text, _ in group))
         rows = []
         action = "aview" if admin else "view"
-        if attachment:
-            body += "\n\n📎 " + ("Изображение" if attachment["kind"] == "photo" else "Файл")
-            rows.append([sb("Открыть вложение", f"{'afile' if admin else 'file'}:{ticket}:{index}")])
-        pages = []
-        if index:
-            pages.append(sb("‹ Предыдущее", f"{action}:{ticket}:{index - 1}"))
-        if index + 1 < len(messages):
-            pages.append(sb("Следующее ›", f"{action}:{ticket}:{index + 1}"))
-        if pages:
-            rows.append(pages)
         if not item["closed"]:
             rows.append([sb("Ответить" if admin else "Дополнить обращение",
                             f"{'areply' if admin else 'reply'}:{ticket}", "primary")])
-            rows.append([sb("Закрыть обращение", f"{'aclose' if admin else 'close'}:{ticket}")])
+        attachments = [sb(f"📎 {index + 1} · {'Фото' if media['kind'] == 'photo' else 'Файл'}",
+                          f"{'afile' if admin else 'file'}:{ticket}:{index}")
+                       for index, _, media in group if media]
+        for offset in range(0, len(attachments), 2):
+            rows.append(attachments[offset:offset + 2])
+        navigation = []
+        if page:
+            navigation.append(sb("‹ Ранее", f"{action}:{ticket}:{pages[page - 1][0][0]}"))
+        if page + 1 < len(pages):
+            navigation.append(sb("Позже ›", f"{action}:{ticket}:{pages[page + 1][0][0]}"))
+        if navigation:
+            rows.append(navigation)
+        controls = []
+        if not item["closed"]:
+            controls.append(sb("Закрыть", f"{'aclose' if admin else 'close'}:{ticket}"))
         if not admin:
-            rows.append([sb("Удалить обращение", f"delete:{ticket}", "danger")])
+            controls.append(sb("Удалить", f"delete:{ticket}", "danger"))
+        if controls:
+            rows.append(controls)
         rows.append([sb("‹ К обращениям", "alist:open:0" if admin else "list:all:0")])
         await self.display(message, body, rows, edit=edit)
 
@@ -152,10 +185,9 @@ class SupportUI:
             await message.answer("Слишком много запросов. Попробуйте позже.")
             return
         prompt = await message.answer(
-            f"Отправьте {'обращение' if kind == 'new' else 'ответ'}: текст (до {MAX_TEXT} символов), "
-            "фото или файл до 20 МБ. Ответьте именно на это сообщение. /cancel — отмена.",
-            reply_markup=ForceReply(),
-            protect_content=True,
+            f"✍️ Напишите {'обращение' if kind == 'new' else 'ответ'} или прикрепите фото/файл до 20 МБ.\n"
+            "Ответьте на это сообщение. /cancel — отмена.",
+            reply_markup=ForceReply(input_field_placeholder="Введите сообщение…"),
         )
         self.pending[owner] = (kind, ticket, prompt.message_id, self.clock() + PROMPT_TTL)
 
@@ -192,8 +224,7 @@ class SupportUI:
                     notice = (
                         "💬 <b>Создать обращение</b>\n\nОпишите проблему. Администратор увидит текст и "
                          "сможет ответить через бота. Можно приложить фото или файл. Переписка и ссылки на вложения хранятся в зашифрованном виде до 30 дней "
-                        "с последнего действия или до удаления. Не отправляйте пароли, токены, "
-                        "коды входа и другие секреты.\n\n"
+                        "с последнего действия или до удаления. Не отправляйте конфиденциальную информацию.\n\n"
                         f'<a href="{escape(self.privacy, quote=True)}">Политика конфиденциальности</a>')
                     await self.display(message, notice,
                                        [[sb("Продолжить", "new_confirm", "primary")],
@@ -225,9 +256,9 @@ class SupportUI:
                         media = item["messages"][index][3]
                         try:
                             if media["kind"] == "photo":
-                                await message.answer_photo(media["file_id"], protect_content=True)
+                                await message.answer_photo(media["file_id"])
                             elif media["kind"] == "document":
-                                await message.answer_document(media["file_id"], protect_content=True)
+                                await message.answer_document(media["file_id"])
                         except TelegramAPIError:
                             await message.answer("Вложение недоступно в Telegram. Попросите отправить его снова.")
                     elif kind in {"view", "aview"}:
@@ -291,6 +322,10 @@ class SupportUI:
             except (StorageError, sqlite3.Error):
                 await message.answer("Не удалось сохранить сообщение. Попробуйте позже.")
                 return
+            try:
+                await message.bot.delete_message(chat_id=owner, message_id=entry[2])
+            except TelegramAPIError:
+                pass
             delivered = await self.notify(message.bot, target, ticket, admin=not admin)
             if not delivered:
                 await message.answer("Сообщение сохранено, но доставить уведомление не удалось.")
