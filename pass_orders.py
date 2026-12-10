@@ -133,6 +133,25 @@ class PassOrders(EncryptedDB):
             self._save(db, item)
             return "paid"
 
+    def record_refund(self, oid, owner, currency, amount, charge):
+        """Reconcile a Telegram refund event, including an out-of-order receipt."""
+        if not charge:
+            return None
+        with self.connect(write=True) as db:
+            item = self._get(db, oid)
+            if (not item or item["owner"] != str(owner) or item["currency"] != currency
+                    or item["amount"] != amount or item["state"] == "refunded"
+                    or item["charge"] not in (None, charge)
+                    or (not item["charge"] and item["state"] != "authorized")):
+                return None
+            previous = item["state"]
+            if db.execute("SELECT 1 FROM records WHERE charge=? AND id!=?",
+                          (self._index("charge", charge), oid)).fetchone():
+                return None
+            item.update(state="refunded", charge=charge)
+            self._save(db, item)
+            return previous
+
     def transition(self, oid, expected, state):
         if state not in STATES:
             raise ValueError("Invalid state")
