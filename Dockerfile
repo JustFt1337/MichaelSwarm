@@ -8,7 +8,7 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt \
     && python -m pip check \
-    && python -c "import aiogram, aiohttp, cryptography, jwt"
+    && python -c "import aiogram, aiohttp, cryptography, jwt, PIL; from aiogram.types import InputRichMessage"
 
 COPY . .
 RUN mkdir -p /app/data
