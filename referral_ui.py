@@ -61,8 +61,9 @@ class ReferralUI:
                              [[rb("Проверить снова", "home")], [back("Профиль", "profile")]], edit=edit)
             return
         count = self.orders.referral_progress(owner, subject)
+        reward_ready = self.orders.reward_available(owner, subject)
         prior = self.orders.has_prior(owner, subject)
-        if prior:
+        if prior and not reward_ready:
             await self.panel(message, title + f"\n\nПодтверждённые покупки друзей: {min(count, 2)}/2.\n"
                              "У вас уже есть заказ. Проверьте его в «Мои покупки»; повторная награда недоступна.",
                              [[button("Мои покупки", "purchases")], [back("Профиль", "profile")]], edit=edit)
@@ -81,7 +82,7 @@ class ReferralUI:
                 "Учитываются только две разные подтверждённые покупки с выданным доступом. "
                 "Тестовые платежи, бесплатные проходки и возвраты не засчитываются.")
         rows = [[InlineKeyboardButton(text="Поделиться ссылкой", url="https://t.me/share/url?url=" + quote(url, safe=""))]]
-        if count >= 2:
+        if reward_ready:
             rows.insert(0, [rb("Получить проходку бесплатно", "claim", "primary")])
         rows.extend([[rb("Обновить прогресс", "home")], [back("Профиль", "profile")]])
         await self.panel(message, text, rows, edit=edit)
