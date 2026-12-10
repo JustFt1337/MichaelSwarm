@@ -338,7 +338,7 @@ async def main():
                                   privacy=privacy, terms=terms, avatar_data=avatar_data, widgets_enabled=widgets_enabled,
                                   support_enabled=support_ui is not None,
                                   live_price=quoted_price, orders_enabled=payments is not None,
-                                  referral_enabled=referral_enabled, base_price=price if live else None,
+                                  referral_enabled=referral_enabled, base_price=price if live else None, discount_percent=discount,
                                   reward_available=bool(referral_enabled and linked and payments.reward_available(telegram_id, linked)),
                                   member=member, access_checked=access_checked,
                                   is_admin=bool(admin_id) and str(telegram_id) == admin_id)
