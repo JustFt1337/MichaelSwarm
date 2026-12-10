@@ -1,10 +1,10 @@
 import asyncio
-from collections import OrderedDict
 import logging
 import os
 import re
 import sqlite3
 from html import escape
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -28,6 +28,8 @@ from roblox import Roblox, RobloxError
 from roblox_login import start_login_server
 from stars import CURRENCY, PRICE, TestOrders
 from ui_v2 import compact_avatar
+from support_tickets import SupportTickets
+from support_ui import SupportUI
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +118,17 @@ async def main():
     key = None if sandbox else required("ROBLOX_API_KEY")
     oauth = None if sandbox else oauth_config()
     links = oauth[0] if oauth else None
+    support_flag = os.environ.get("SUPPORT_TICKETS_ENABLED", "0").strip()
+    if support_flag not in {"0", "1"}:
+        raise SystemExit("SUPPORT_TICKETS_ENABLED: 0 или 1.")
+    support_enabled = support_flag == "1" and not sandbox
+    if support_enabled and not admin_id:
+        raise SystemExit("Для поддержки укажи ADMIN_TELEGRAM_ID.")
+    support_path = Path("data/support.sqlite3")
+    # Existing records remain deletable and expire even when new tickets are disabled.
+    tickets = (SupportTickets(support_path, key=data_key())
+               if not sandbox and (support_enabled or support_path.exists()) else None)
+    support_ui = SupportUI(tickets, admin_id, privacy) if support_enabled else None
     dp = Dispatcher()
     dp.message.filter(F.chat.type == ChatType.PRIVATE)
 
@@ -129,13 +142,14 @@ async def main():
         profiles = PublicProfiles(session, profile_ttl)
         documents = Documents(session, privacy, terms)
         actions = Actions()
-        classic_users = OrderedDict()  # Bounded, process-local compatibility preference.
 
         async def maintenance():
             tick = 0
             while True:
                 actions.prune()
                 profiles.prune()
+                if support_ui:
+                    support_ui.prune()
                 if links:
                     links.prune()
                 if tick % 6 == 0:
@@ -144,6 +158,8 @@ async def main():
                             links.clean_storage()
                         if orders:
                             orders.prune()
+                        if tickets:
+                            tickets.prune()
                     except (StorageError, sqlite3.Error):
                         logger.warning("Не удалось очистить просроченные записи.")
                 tick += 1
@@ -154,10 +170,12 @@ async def main():
                 links.unlink(owner)
             if everything and orders:
                 orders.delete_user(owner)
+            if everything and tickets:
+                tickets.delete_user(owner)
+            if support_ui:
+                support_ui.cancel(owner)
             actions.cancel(owner)
             profiles.discard(owner)
-            if everything:
-                classic_users.pop(owner, None)
 
         def may_test(telegram_id):
             return orders is not None and str(telegram_id) == admin_id
@@ -173,17 +191,18 @@ async def main():
             linked = links.linked_roblox(telegram_id, touch=(name == "profile")) if links else None
             profile = None
             avatar_data = None
-            modern = telegram_id not in classic_users
             if name == "profile" and linked:
                 profile = await profiles.get(telegram_id, linked, refresh=refresh)
-                if modern and profile and profile.avatar:
+                if profile and profile.avatar:
                     avatar_data = await compact_avatar(session, profile.avatar)
                 if links.linked_roblox(telegram_id) != linked:
                     return  # Deleted or relinked during the request.
             try:
                 await show_screen(message, name, edit=edit, linked=linked, profile=profile,
                                   test_checkout=may_test(telegram_id),
-                                  privacy=privacy, terms=terms, modern=modern, avatar_data=avatar_data)
+                                  privacy=privacy, terms=terms, avatar_data=avatar_data,
+                                  support_enabled=support_ui is not None,
+                                  is_admin=bool(admin_id) and str(telegram_id) == admin_id)
             except TelegramBadRequest as exc:
                 if not edit or "message is not modified" not in str(exc).lower():
                     raise
@@ -222,7 +241,9 @@ async def main():
             linked = links.linked_roblox(owner) if links else None
             status = f"Связка в базе: Telegram <code>{owner}</code> ↔ Roblox <code>{linked}</code>." if linked else "Активной связки нет."
             test = "\nВ песочнице могут храниться только твои тестовые счета и подтверждения, до 7 дней после срока счёта." if orders else ""
-            return ("<b>Мои данные</b>\n\n" + status + test + "\n\nНезавершённый вход — до 10 минут в памяти. "
+            support = (f"\nОбращения в поддержку: {tickets.count_user(owner)}. "
+                       "Хранятся до 30 дней с последнего действия или до удаления." if tickets else "")
+            return ("<b>Мои данные</b>\n\n" + status + test + support + "\n\nНезавершённый вход — до 10 минут в памяти. "
                     "Профиль — только в памяти; OAuth-токены не сохраняются. "
                     "Чат, Roblox и копии хостинга управляются отдельно.")
 
@@ -230,7 +251,7 @@ async def main():
             await panel(message, data_text(owner), keyboard(
                 [button("Удалить мои данные", "delete")], [back("Настройки", "settings")]), edit=edit)
 
-        DELETE_TEXT = ("<b>Удалить мои данные?</b>\n\nБот удалит твою привязку, временные данные и, "
+        DELETE_TEXT = ("<b>Удалить мои данные?</b>\n\nБот удалит твою привязку, обращения в поддержку, временные данные и, "
                        "в песочнице, твои тестовые счета. Это не удаляет переписку Telegram, "
                        "данные Roblox или уже созданные резервные копии.")
 
@@ -239,6 +260,8 @@ async def main():
             if not message.from_user:
                 return
             telegram_id = message.from_user.id
+            if support_ui:
+                support_ui.cancel(telegram_id)
             args = command.args or ""
             if not args.startswith("link_"):
                 await render(message, "welcome" if links and not links.linked_roblox(telegram_id) else "home", telegram_id)
@@ -254,20 +277,6 @@ async def main():
             await panel(message, f"<b>Это твой аккаунт?</b>\n\nRoblox ID: <code>{subject}</code>",
                         keyboard([button("Привязать", f"bind:{ticket}", "primary"),
                                   button("Отмена", f"unbind_ticket:{ticket}")]))
-
-        @dp.message(Command("classic", "modern"))
-        async def interface_mode(message: Message, command: CommandObject):
-            if not message.from_user:
-                return
-            owner = message.from_user.id
-            if command.command.lower() == "classic":
-                classic_users[owner] = None
-                classic_users.move_to_end(owner)
-                if len(classic_users) > 2000:
-                    classic_users.popitem(last=False)
-            else:
-                classic_users.pop(owner, None)
-            await render(message, "home", owner)
 
         @dp.message(Command("emojis"))
         async def emoji_catalog(message: Message):
@@ -327,6 +336,8 @@ async def main():
                 return
             action = query.data[3:]
             telegram_id = query.from_user.id
+            if support_ui:
+                support_ui.cancel(telegram_id)
             if action == "invoice" and not may_test(telegram_id):
                 await query.answer("Оплата пока недоступна.", show_alert=True)
                 return
@@ -414,7 +425,7 @@ async def main():
                             if kind == "delete" else "Аккаунт отвязан. Можно привязать другой. Разрешения в Roblox не изменены.")
                     await panel(query.message, text, keyboard([back("Мой аккаунт", "profile")]), edit=True)
             elif action in {"home", "welcome", "shop", "pass", "purchases", "purchases_profile", "stats", "stats_game",
-                            "stats_macro", "profile", "settings", "help", "faq", "documents", "privacy", "terms"}:
+                            "stats_macro", "profile", "settings", "help", "help_contact", "faq", "documents", "privacy", "terms"}:
                 await render(query.message, action, telegram_id, edit=True)
 
         @dp.pre_checkout_query()
@@ -486,6 +497,8 @@ async def main():
             else:
                 await message.answer(f"Заявка пользователя Roblox {user_id} не найдена.")
 
+        if support_ui:
+            support_ui.register(dp)
         async with Bot(token, session=AiohttpSession(api=TEST) if sandbox else None) as bot:
             runner = None
             cleanup = asyncio.create_task(maintenance())
