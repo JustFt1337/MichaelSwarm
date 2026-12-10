@@ -33,6 +33,8 @@ from support_ui import SupportUI
 from pass_orders import PassOrders
 from pass_payments import PassPayments
 from pass_access import PassAccess
+from referrals import Referrals, ReferralError
+from referral_ui import ReferralUI
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +109,7 @@ def configuration_report():
         if support or live:
             required_names.add("ADMIN_TELEGRAM_ID")
             required_names.add(KEY_ENV)
-        if Path("data/support.sqlite3").exists() or Path("data/stars_live.sqlite3").exists():
+        if Path("data/support.sqlite3").exists() or Path("data/stars_live.sqlite3").exists() or Path("data/referrals.sqlite3").exists():
             required_names.add(KEY_ENV)
         if live:
             required_names.update({"PASS_PRICE_STARS", "PASS_SALES_APPROVED"})
@@ -116,7 +118,7 @@ def configuration_report():
         "PROFILE_CACHE_SECONDS", "APP_LOG_LEVEL", "STARS_MODE",
         "SUPPORT_TICKETS_ENABLED", "PROFILE_WIDGETS_ENABLED",
         "PASS_PRICE_STARS", "PASS_SALES_APPROVED", "ROBLOX_API_KEY",
-        "PRIVATE_CHAT_ID", "PRIVATE_CHAT_ENABLED",
+        "PRIVATE_CHAT_ID", "PRIVATE_CHAT_ENABLED", "REFERRALS_ENABLED", "REFERRAL_DISCOUNT_PERCENT",
     }
     missing = sorted(name for name in required_names if not present(name))
     optional = sorted(name for name in known - required_names if not present(name))
@@ -193,6 +195,19 @@ async def main():
                    if not sandbox and (live or live_path.exists()) else None)
     if live_orders:
         live_orders.recover_interrupted()
+    ref_flag = os.environ.get("REFERRALS_ENABLED", "0").strip()
+    if ref_flag not in {"0", "1"}:
+        raise SystemExit("REFERRALS_ENABLED: 0 или 1.")
+    try:
+        discount = int(os.environ.get("REFERRAL_DISCOUNT_PERCENT", "20"))
+        if not 1 <= discount <= 90:
+            raise ValueError
+    except ValueError:
+        raise SystemExit("REFERRAL_DISCOUNT_PERCENT: целое число 1–90.") from None
+    referral_enabled = live and ref_flag == "1"
+    referral_path = Path("data/referrals.sqlite3")
+    referral_store = (Referrals(referral_path, key=data_key())
+                      if not sandbox and (referral_enabled or referral_path.exists()) else None)
     widgets_enabled = os.environ.get("PROFILE_WIDGETS_ENABLED", "0").strip() == "1"
     support_flag = os.environ.get("SUPPORT_TICKETS_ENABLED", "0").strip()
     if support_flag not in {"0", "1"}:
@@ -230,8 +245,13 @@ async def main():
         documents = Documents(session, privacy, terms)
         payments = (PassPayments(live_orders, links, roblox, approve_lock, documents,
                                  admin_id, group_id, privacy, terms, enabled=live, price=price,
-                                 access=access)
+                                 access=access, referrals=referral_store if referral_enabled else None,
+                                 discount=discount)
                     if live_orders else None)
+        referral_ui = (ReferralUI(referral_store, live_orders, links, access, payments, documents,
+                                  privacy, terms, discount) if referral_enabled else None)
+        if referral_ui:
+            referral_ui.register(dp)
         actions = Actions()
 
         async def maintenance():
@@ -241,6 +261,8 @@ async def main():
                 profiles.prune()
                 if support_ui:
                     support_ui.prune()
+                if referral_ui:
+                    referral_ui.prune()
                 if links:
                     links.prune()
                 if tick % 6 == 0:
@@ -267,6 +289,10 @@ async def main():
                 tickets.delete_user(owner)
             if live_orders:
                 live_orders.delete_unpaid(owner)
+            if referral_store and everything:
+                referral_store.delete_user(owner)
+            if referral_ui:
+                referral_ui.cancel(owner)
             if support_ui:
                 support_ui.cancel(owner)
             actions.cancel(owner)
@@ -299,12 +325,14 @@ async def main():
                     avatar_data = await compact_avatar(session, profile.avatar)
                 if links.linked_roblox(telegram_id) != linked:
                     return  # Deleted or relinked during the request.
+            quoted_price = payments.quote(telegram_id, linked)[0] if live and payments else None
             try:
                 await show_screen(message, name, edit=edit, linked=linked, profile=profile,
                                   test_checkout=may_test(telegram_id),
                                   privacy=privacy, terms=terms, avatar_data=avatar_data, widgets_enabled=widgets_enabled,
                                   support_enabled=support_ui is not None,
-                                  live_price=price if live else None, orders_enabled=payments is not None,
+                                  live_price=quoted_price, orders_enabled=payments is not None,
+                                  referral_enabled=referral_enabled, base_price=price if live else None,
                                   member=member, access_checked=access_checked,
                                   is_admin=bool(admin_id) and str(telegram_id) == admin_id)
             except TelegramBadRequest as exc:
@@ -350,7 +378,10 @@ async def main():
             purchase_data = (f"\nЗаказы Stars: {live_orders.count_user(owner)}. Подтверждённые или ожидающие сверки платежи "
                              "не удаляются автоматически: нужны для выдачи доступа, возвратов и обязательного учёта. "
                              "По вопросам срока хранения обращайтесь в поддержку." if live_orders else "")
-            return ("<b>Мои данные</b>\n\n" + status + test + support + purchase_data + "\n\nНезавершённый вход — до 10 минут в памяти. "
+            ref_data = ("\nРеферальная запись: есть. Содержит идентификаторы привязки и приглашения; "
+                        "удаляется по запросу, но сведения в уже оформленных заказах сохраняются."
+                        if referral_store and referral_store.has_user(owner) else "")
+            return ("<b>Мои данные</b>\n\n" + status + test + support + purchase_data + ref_data + "\n\nНезавершённый вход — до 10 минут в памяти. "
                     "Профиль — только в памяти; OAuth-токены не сохраняются. "
                     "Чат, Roblox и копии хостинга управляются отдельно.")
 
@@ -361,7 +392,8 @@ async def main():
         DELETE_TEXT = ("<b>Удалить мои данные?</b>\n\nБот удалит твою привязку, обращения в поддержку, временные данные и, "
                        "в песочнице, твои тестовые счета. Это не удаляет переписку Telegram, "
                        "данные Roblox или уже созданные резервные копии. "
-                       "Реальные заказы с подтверждённой или ожидающей сверки оплатой сохраняются для исполнения, возвратов и учёта.")
+                       "Реферальная запись и неиспользованные приглашения удаляются. Реальные заказы и начисленные награды "
+                       "могут сохраняться для исполнения, возвратов и учёта.")
 
         @dp.message(CommandStart())
         async def start(message: Message, command: CommandObject):
@@ -371,6 +403,15 @@ async def main():
             if support_ui:
                 support_ui.cancel(telegram_id)
             args = command.args or ""
+            if args.startswith("ref_"):
+                if referral_ui:
+                    try:
+                        await referral_ui.invitation(message, telegram_id, args[4:])
+                    except (ReferralError, StorageError, sqlite3.Error):
+                        await message.answer("Не удалось открыть приглашение.")
+                else:
+                    await message.answer("Реферальная программа пока закрыта.")
+                return
             if not args.startswith("link_"):
                 await render(message, "welcome" if links and not links.linked_roblox(telegram_id) else "home", telegram_id)
                 return
@@ -469,6 +510,8 @@ async def main():
                 result = links.confirm(ticket, telegram_id)[0] if links and kind == "bind" else "invalid"
                 if result == "linked":
                     actions.cancel(telegram_id)
+                    if referral_ui:
+                        await referral_ui.after_link(query.message, telegram_id)
                     await render(query.message, "profile", telegram_id, edit=True)
                     return
                 notice = ("Этот Roblox-аккаунт или твой Telegram уже связан с другим аккаунтом." if result == "conflict"
@@ -635,6 +678,8 @@ async def main():
                 startup("Telegram API ответил на getMe.")
                 if chat_enabled:
                     startup(await access.configure_chat(bot, identity.id))
+                if referral_ui:
+                    referral_ui.username = identity.username
                 if oauth:
                     _, secret, port = oauth
                     if not identity.username:
