@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import logging
+import re
 import zlib
 from html import escape
 from io import BytesIO
@@ -150,7 +151,12 @@ async def try_rich(message, html, markup, *, edit=False):
 
 def widget_error(exc):
     """Emit only allowlisted error categories; never log API payloads or user data."""
-    detail = str(getattr(exc, "message", "")).lower()
+    raw = str(getattr(exc, "message", ""))
+    # Telegram sometimes provides a stable uppercase API error identifier.
+    code = re.search(r"\b(?:INPUT_MEDIA_WIDGET|WIDGET|BOT_WIDGET|CHAT_WIDGET|MEDIA_WIDGET)_[A-Z_]{2,64}\b", raw)
+    if code:
+        return code.group(0)
+    detail = raw.lower()
     for words, label in (
         (("too_large", "too large", "too long"), "size_limit"),
         (("not supported", "unsupported", "not available", "not enabled", "not allowed",
