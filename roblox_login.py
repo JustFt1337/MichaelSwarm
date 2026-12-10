@@ -113,7 +113,7 @@ class Provider:
         return subject
 
 
-def login_app(links, secret, session, bot_username):
+def login_app(links, secret, session, bot_username, stats_tokens=None, bot=None):
     provider = Provider(session, links, secret)
 
     async def callback(request):
@@ -154,11 +154,14 @@ def login_app(links, secret, session, bot_username):
     app = web.Application()
     app.router.add_get("/", health)
     app.router.add_get(OAUTH_PATH, callback, allow_head=False)
+    if stats_tokens is not None and bot is not None:
+        from stats_delivery import register_stats_route
+        register_stats_route(app, stats_tokens, bot)
     return app
 
 
-async def start_login_server(links, secret, session, bot_username, port):
-    runner = web.AppRunner(login_app(links, secret, session, bot_username), access_log=None)
+async def start_login_server(links, secret, session, bot_username, port, stats_tokens=None, bot=None):
+    runner = web.AppRunner(login_app(links, secret, session, bot_username, stats_tokens, bot), access_log=None)
     await runner.setup()
     try:
         await web.TCPSite(runner, "0.0.0.0", port).start()

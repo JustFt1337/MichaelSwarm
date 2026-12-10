@@ -26,6 +26,7 @@ from storage import KEY_ENV, StorageError, parse_key
 from roblox import Roblox, RobloxError
 from roblox_login import start_login_server
 from stars import CURRENCY, PRICE, TestOrders
+from stats_delivery import StatsTokens
 
 logger = logging.getLogger(__name__)
 
@@ -114,6 +115,7 @@ async def main():
     key = None if sandbox else required("ROBLOX_API_KEY")
     oauth = None if sandbox else oauth_config()
     links = oauth[0] if oauth else None
+    stats_tokens = StatsTokens("data/stats_tokens.sqlite3", data_key(), links) if links else None
     dp = Dispatcher()
     dp.message.filter(F.chat.type == ChatType.PRIVATE)
 
@@ -147,6 +149,8 @@ async def main():
                 await asyncio.sleep(10)
 
         def remove_user(owner, *, everything):
+            if stats_tokens:
+                stats_tokens.revoke(owner)
             if links:
                 links.unlink(owner)
             if everything and orders:
@@ -245,6 +249,20 @@ async def main():
                         keyboard([button("Привязать", f"bind:{ticket}", "primary"),
                                   button("Отмена", f"unbind_ticket:{ticket}")]))
 
+        @dp.message(Command("stats_token"))
+        async def issue_stats_token(message: Message):
+            token = stats_tokens.issue(message.from_user.id) if stats_tokens else None
+            if not token:
+                await message.answer("Сначала привяжи Roblox в разделе «Мой аккаунт».")
+                return
+            await message.answer("Токен статистики для настройки скрипта. Храни его в секрете. Новый токен заменяет прежний.\n\n<code>" + token + "</code>", parse_mode="HTML")
+
+        @dp.message(Command("stats_revoke"))
+        async def revoke_stats_token(message: Message):
+            if stats_tokens:
+                stats_tokens.revoke(message.from_user.id)
+            await message.answer("Токен статистики отозван.")
+
         @dp.message(Command("roblox"))
         async def link_roblox(message: Message):
             if message.from_user:
@@ -299,6 +317,8 @@ async def main():
                     return
                 result = links.confirm(ticket, telegram_id)[0] if links and kind == "bind" else "invalid"
                 if result == "linked":
+                    if stats_tokens:
+                        stats_tokens.revoke(telegram_id)
                     actions.cancel(telegram_id)
                     await render(query.message, "profile", telegram_id, edit=True)
                     return
@@ -447,7 +467,7 @@ async def main():
                     if not identity.username:
                         raise SystemExit("Не удалось определить username Telegram-бота.")
                     try:
-                        runner = await start_login_server(links, secret, session, identity.username, port)
+                        runner = await start_login_server(links, secret, session, identity.username, port, stats_tokens, bot)
                     except OSError:
                         raise SystemExit(f"Не удалось открыть внутренний порт {port} для Roblox OAuth. Проверь PORT и занятость порта.") from None
                     startup(f"Roblox OAuth слушает внутренний порт {port}.")

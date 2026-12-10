@@ -13,6 +13,7 @@ import main
 from privacy import PRIVACY_URL, TERMS_URL
 from account_link import LINK_IDLE, AccountLinks
 from roblox_profile import Profile
+from stats_delivery import StatsTokens
 from test_account_link import KEY, REDIRECT, query
 
 
@@ -127,7 +128,9 @@ class BotFlowTests(unittest.IsolatedAsyncioTestCase):
 
         env = {"BOT_TOKEN": "1:synthetic", "ROBLOX_GROUP_ID": "99", "ROBLOX_API_KEY": "stub", "STARS_MODE": "off"}
         with (patch.dict(os.environ, env, clear=True), patch("main.oauth_config", return_value=(links, "stub", 8080)),
-              patch("main.start_login_server", new=AsyncMock()), patch.object(Bot, "__call__", api),
+              patch("main.start_login_server", new=AsyncMock()), patch("main.data_key", return_value=KEY),
+              patch("main.StatsTokens", return_value=StatsTokens(path.parent / "stats.sqlite3", KEY, links)),
+              patch.object(Bot, "__call__", api),
               patch.object(Bot, "me", new=AsyncMock(return_value=SimpleNamespace(username="fake_bot"))),
               patch("main.Documents.available", new=AsyncMock(return_value=True)),
               patch("main.PublicProfiles.get", new=AsyncMock(return_value=Profile("SyntheticName"))),
