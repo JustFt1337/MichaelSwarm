@@ -77,6 +77,19 @@ class PassOrders(EncryptedDB):
                               (*args, max(0, min(offset, 100000)))).fetchall()
             return [self._read(row) for row in rows[:8]], len(rows) > 8
 
+    def chat_blocked(self, roblox):
+        """A refunded or disputed refund requires manual access reconciliation."""
+        with self.connect() as db:
+            rows = db.execute("SELECT * FROM records WHERE subject=? AND charge IS NOT NULL "
+                              "ORDER BY updated DESC,id", (self._index("subject", roblox),)).fetchall()
+            for row in rows:
+                item = self._read(row)
+                if item["state"] == "granted":
+                    return False
+                if item["state"] in {"refunding", "refund_review", "refunded"}:
+                    return True
+            return False
+
     def create(self, owner, roblox, amount):
         if not isinstance(amount, int) or not 1 <= amount <= 10000:
             raise OrderError("Некорректная цена.")

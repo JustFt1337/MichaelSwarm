@@ -1,0 +1,91 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+
+from menu import screen
+from pass_access import PassAccess, GAME_URL, CHAT_URL
+from roblox import RobloxError
+
+
+class AccessTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.links = SimpleNamespace(linked_roblox=Mock(return_value="222"))
+        self.roblox = SimpleNamespace(is_member=AsyncMock(return_value=True))
+        self.orders = SimpleNamespace(chat_blocked=Mock(return_value=False))
+        self.access = PassAccess(self.links, self.roblox, self.orders)
+        self.access.chat_id = -10012345
+        self.bot = SimpleNamespace(approve_chat_join_request=AsyncMock())
+        self.req = SimpleNamespace(chat=SimpleNamespace(id=-10012345),
+                                   from_user=SimpleNamespace(id=111, is_bot=False))
+
+    async def test_member_approved_even_without_payment_history(self):
+        await self.access.approve_request(self.req, self.bot)
+        self.roblox.is_member.assert_awaited_once_with("222")
+        self.bot.approve_chat_join_request.assert_awaited_once_with(chat_id=-10012345, user_id=111)
+
+    async def test_other_chat_ignored(self):
+        self.req.chat.id = -10099999
+        await self.access.approve_request(self.req, self.bot)
+        self.roblox.is_member.assert_not_awaited()
+        self.bot.approve_chat_join_request.assert_not_awaited()
+
+    async def test_unlinked_or_nonmember_not_approved(self):
+        self.links.linked_roblox.return_value = None
+        await self.access.approve_request(self.req, self.bot)
+        self.roblox.is_member.assert_not_awaited()
+        self.links.linked_roblox.return_value = "222"
+        self.roblox.is_member.return_value = False
+        await self.access.approve_request(self.req, self.bot)
+        self.bot.approve_chat_join_request.assert_not_awaited()
+
+    async def test_failed_membership_check_not_approved(self):
+        self.roblox.is_member.side_effect = RobloxError(403)
+        self.assertIsNone(await self.access.membership(111, "222"))
+        await self.access.approve_request(self.req, self.bot)
+        self.bot.approve_chat_join_request.assert_not_awaited()
+
+    async def test_refund_blocks_approval(self):
+        self.orders.chat_blocked.return_value = True
+        await self.access.approve_request(self.req, self.bot)
+        self.bot.approve_chat_join_request.assert_not_awaited()
+
+    async def test_relinked_during_check_not_approved(self):
+        async def change_link(_):
+            self.links.linked_roblox.return_value = "333"
+            return True
+        self.roblox.is_member.side_effect = change_link
+        await self.access.approve_request(self.req, self.bot)
+        self.bot.approve_chat_join_request.assert_not_awaited()
+
+    async def test_configure_requires_invite_permission(self):
+        bot = SimpleNamespace(
+            get_chat=AsyncMock(return_value=SimpleNamespace(id=-10012345, type="supergroup", username="MichaelSwarm")),
+            get_chat_member=AsyncMock(return_value=SimpleNamespace(status="administrator", can_invite_users=False)))
+        await self.access.configure_chat(bot, 555)
+        self.assertIsNone(self.access.chat_id)
+        bot.get_chat_member.return_value.can_invite_users = True
+        await self.access.configure_chat(bot, 555)
+        self.assertEqual(self.access.chat_id, -10012345)
+
+
+class MenuAccessTests(unittest.TestCase):
+    def test_member_cannot_buy_and_has_access_links(self):
+        for name in ("pass", "profile"):
+            text, markup = screen(name, linked="222", member=True, access_checked=True, live_price=100)
+            buttons = [b for row in markup.inline_keyboard for b in row]
+            self.assertIn("Пропуск уже есть", text)
+            self.assertNotIn("pay:buy", [b.callback_data for b in buttons])
+            self.assertIn(GAME_URL, [b.url for b in buttons])
+            self.assertIn(CHAT_URL, [b.url for b in buttons])
+
+    def test_unknown_membership_blocks_purchase(self):
+        text, markup = screen("pass", linked="222", member=None, access_checked=True, live_price=100)
+        self.assertNotIn("pay:buy", [b.callback_data for row in markup.inline_keyboard for b in row])
+
+    def test_verified_nonmember_can_buy(self):
+        _, markup = screen("pass", linked="222", member=False, access_checked=True, live_price=100)
+        self.assertIn("pay:buy", [b.callback_data for row in markup.inline_keyboard for b in row])
+
+
+if __name__ == "__main__":
+    unittest.main()

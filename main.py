@@ -32,6 +32,7 @@ from support_tickets import SupportTickets
 from support_ui import SupportUI
 from pass_orders import PassOrders
 from pass_payments import PassPayments
+from pass_access import PassAccess
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +116,7 @@ def configuration_report():
         "PROFILE_CACHE_SECONDS", "APP_LOG_LEVEL", "STARS_MODE",
         "SUPPORT_TICKETS_ENABLED", "PROFILE_WIDGETS_ENABLED",
         "PASS_PRICE_STARS", "PASS_SALES_APPROVED", "ROBLOX_API_KEY",
+        "PRIVATE_CHAT_ID", "PRIVATE_CHAT_ENABLED",
     }
     missing = sorted(name for name in required_names if not present(name))
     optional = sorted(name for name in known - required_names if not present(name))
@@ -213,10 +215,22 @@ async def main():
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12)) as session:
         roblox = Roblox(session, key, group_id) if key else None
         approve_lock = asyncio.Lock()
+        chat_flag = os.environ.get("PRIVATE_CHAT_ENABLED", "1").strip()
+        if chat_flag not in {"0", "1"}:
+            raise SystemExit("PRIVATE_CHAT_ENABLED: 0 или 1.")
+        chat_id_raw = os.environ.get("PRIVATE_CHAT_ID", "").strip()
+        if chat_id_raw and not re.fullmatch(r"-[0-9]+", chat_id_raw):
+            raise SystemExit("PRIVATE_CHAT_ID: отрицательный числовой ID Telegram-чата.")
+        access = PassAccess(links, roblox, live_orders,
+                            chat_id=int(chat_id_raw) if chat_id_raw else None, lock=approve_lock)
+        chat_enabled = not sandbox and chat_flag == "1" and links is not None
+        if chat_enabled:
+            access.register(dp)
         profiles = PublicProfiles(session, profile_ttl)
         documents = Documents(session, privacy, terms)
         payments = (PassPayments(live_orders, links, roblox, approve_lock, documents,
-                                 admin_id, group_id, privacy, terms, enabled=live, price=price)
+                                 admin_id, group_id, privacy, terms, enabled=live, price=price,
+                                 access=access)
                     if live_orders else None)
         actions = Actions()
 
@@ -275,6 +289,10 @@ async def main():
             linked = links.linked_roblox(telegram_id, touch=(name == "profile")) if links else None
             profile = None
             avatar_data = None
+            access_checked = bool(linked and not sandbox and name in {"profile", "shop", "pass"})
+            member = await access.membership(telegram_id, linked) if access_checked else None
+            if access_checked and links.linked_roblox(telegram_id) != linked:
+                return
             if name == "profile" and linked:
                 profile = await profiles.get(telegram_id, linked, refresh=refresh)
                 if widgets_enabled and profile and profile.avatar:
@@ -287,6 +305,7 @@ async def main():
                                   privacy=privacy, terms=terms, avatar_data=avatar_data, widgets_enabled=widgets_enabled,
                                   support_enabled=support_ui is not None,
                                   live_price=price if live else None, orders_enabled=payments is not None,
+                                  member=member, access_checked=access_checked,
                                   is_admin=bool(admin_id) and str(telegram_id) == admin_id)
             except TelegramBadRequest as exc:
                 if not edit or "message is not modified" not in str(exc).lower():
@@ -614,6 +633,8 @@ async def main():
                 startup("Настройки и хранилище проверены. Проверяю Telegram API.")
                 identity = await telegram_identity(bot)
                 startup("Telegram API ответил на getMe.")
+                if chat_enabled:
+                    startup(await access.configure_chat(bot, identity.id))
                 if oauth:
                     _, secret, port = oauth
                     if not identity.username:
