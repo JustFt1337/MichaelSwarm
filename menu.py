@@ -7,6 +7,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPrevie
 
 from privacy import PRIVACY_URL, SUPPORT, TERMS_URL
 from stars import PRICE
+from pass_access import access_rows
 from roblox_profile import avatar_url
 from ui_v2 import media_panel, profile_widget, retire_panel, rich_html, simple_profile_widget, try_profile_widget, try_rich
 
@@ -29,7 +30,7 @@ def link(text, url):
 
 def screen(name, *, linked=None, test_checkout=False, profile=None,
            privacy=PRIVACY_URL, terms=TERMS_URL, support_enabled=False, is_admin=False,
-           live_price=None, orders_enabled=False):
+           live_price=None, orders_enabled=False, member=None, access_checked=False):
     if name == "welcome":
         return ("🌟 <b>Добро пожаловать в официального бота Michael Swarm!</b>\n\n"
                 "Это официальный бот игрового проекта. Привяжите аккаунт Roblox, "
@@ -41,12 +42,21 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
                 "Выберите интересующий вас товар.\n\n"
                 "🎟 <b>Пропуск в Michael Swarm</b>\n"
                 "Доступ к закрытой игре в Roblox.\nРазовая покупка.\n\n"
-                + (f"Стоимость: {live_price} ⭐" if live_price else
+                + ("✅ Пропуск уже есть." if member is True else
+                   "Не удалось проверить наличие доступа. Обновите профиль." if linked and access_checked and member is None else
+                   f"Стоимость: {live_price} ⭐" if live_price else
                    "Доступен только тестовый платёж." if test_checkout else "Продажи пока закрыты."),
                 keyboard([button("Пропуск в игру", "pass", "primary")],
                          [button("Мои покупки", "purchases")], [back()]))
     if name == "pass":
         title = "🎟 <b>Пропуск в Michael Swarm</b>"
+        if member is True:
+            return (f"{title}\n\n✅ <b>Пропуск уже есть!</b>\nВаш аккаунт состоит в группе Roblox. Повторная покупка не требуется.\n\n"
+                    "<b>Обязательно вступите в закрытый чат Michael Swarm!</b>",
+                    keyboard(*access_rows(), [back("Магазин", "shop")]))
+        if linked and access_checked and member is None:
+            return (f"{title}\n\nНе удалось проверить наличие доступа. Покупка временно недоступна.",
+                    keyboard([button("Проверить снова", "pass", "primary")], [back("Магазин", "shop")]))
         if live_price:
             rows = ([InlineKeyboardButton(text=f"Купить · {live_price} ⭐", callback_data="pay:buy", style="primary")]
                     if linked else [button("Привязать Roblox", "link", "primary")])
@@ -87,9 +97,14 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
         if display and display != username:
             caption.append(f"<b>{escape(display)}</b>")
         caption.extend([handle, "✓ Аккаунт Roblox привязан", "",
+                        "✅ Пропуск уже есть" if member is True else
+                        "Пропуск: не удалось проверить" if access_checked and member is None else
                         f"Пропуск в игру: {live_price} ⭐. Статус заказа — в «Мои покупки»." if live_price else
                         "Пропуск в игру: статус заказа — в «Мои покупки»." if orders_enabled else
                         "Пропуск в игру: продажи закрыты."])
+        if member is True:
+            caption.extend(["", "<b>Обязательно вступите в закрытый чат!</b>"])
+            footer = access_rows() + footer
         return "\n".join(caption), keyboard([InlineKeyboardButton(text="Открыть профиль Roblox", url=profile_url)], *footer)
     if name == "settings":
         rows = []
@@ -139,7 +154,7 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
 
 async def show_screen(message, name, *, edit=False, avatar_data=None, widgets_enabled=False, **kwargs):
     text, markup = screen(name, **kwargs)
-    if widgets_enabled and not kwargs.get("orders_enabled") and name == "profile" and kwargs.get("linked"):
+    if widgets_enabled and not kwargs.get("access_checked") and not kwargs.get("orders_enabled") and name == "profile" and kwargs.get("linked"):
         profile = kwargs.get("profile")
         html = profile_widget(profile, avatar_data)
         # Caption provides a compact text identity on clients without widgets.
