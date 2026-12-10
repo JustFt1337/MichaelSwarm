@@ -119,6 +119,8 @@ class PassPayments:
                 text += "\n\nСверь транзакции Telegram: счёт мог быть оплачен с задержкой."
             if state == "refund_review":
                 text += "\n\nПроверь фактический возврат в истории транзакций Telegram."
+            if state in {"authorized", "refund_review", "paid", "review", "granted", "awaiting_request"}:
+                rows.append([pb("Сверить транзакции Telegram", f"reconcile:{oid}")])
         rows.append([button("Поддержка", "help")])
         rows.append([pb("‹ К заказам", "adminlist:0" if admin else "list:0")])
         await self.display(message, text, rows, edit=edit)
@@ -261,6 +263,49 @@ class PassPayments:
         await self.notify(bot, item["owner"], f"Заказ #{oid[:8]} · {LABELS[state]}",
                           [[pb("Открыть заказ", f"view:{oid}")]])
 
+    async def reconcile(self, message, item):
+        """Bounded reconciliation; a missing result is NOT proof of no payment."""
+        oid = item["id"]
+        paid, refunds = [], []
+        try:
+            async with asyncio.timeout(20):
+                for offset in range(0, 500, 100):
+                    result = await message.bot.get_star_transactions(offset=offset, limit=100)
+                    for tx in result.transactions:
+                        if getattr(tx, "nanostar_amount", 0) not in (0, None):
+                            continue
+                        for partner, collection in ((tx.source, paid), (tx.receiver, refunds)):
+                            if (getattr(partner, "type", None) == "user"
+                                    and getattr(partner, "transaction_type", None) == "invoice_payment"
+                                    and str(partner.user.id) == item["owner"]
+                                    and abs(tx.amount) == item["amount"]
+                                    and (getattr(partner, "invoice_payload", None) == PREFIX + oid
+                                         or (item["charge"] and tx.id == item["charge"]))):
+                                collection.append(tx.id)
+                    if len(result.transactions) < 100:
+                        break
+        except (TelegramAPIError, TimeoutError):
+            await message.answer("Сверка недоступна. Не повторяй оплату или возврат вслепую.")
+            return
+        charge = item["charge"] or (paid[0] if len(set(paid)) == 1 else None)
+        if charge and charge in refunds:
+            async with self.lock:
+                self.store.record_refund(oid, item["owner"], CURRENCY, item["amount"], charge)
+            await message.answer("Возврат найден. Проверь доступ Roblox вручную.")
+        elif charge and charge in paid and item["state"] == "authorized":
+            # Never fulfil automatically from a history scan. Admin can open the
+            # confirmed order and choose delivery after review.
+            async with self.lock:
+                result = self.store.record(oid, item["owner"], CURRENCY, item["amount"], charge)
+            await message.answer("Платёж найден и сохранён. Проверь заказ перед выдачей."
+                                 if result == "paid" else "Проверь текущее состояние заказа.")
+        elif charge and charge in paid:
+            await message.answer("Платёж найден; подтверждённый возврат в просмотренных транзакциях не обнаружен.")
+        else:
+            await message.answer("В просмотренных транзакциях нет однозначного совпадения. "
+                                 "Это не доказательство отсутствия оплаты; проверь историю вручную.")
+        await self.detail(message, message.chat.id, oid, admin=True)
+
     async def refunded(self, message):
         payment = message.refunded_payment
         oid = self.order_id(payment.invoice_payload)
@@ -294,7 +339,7 @@ class PassPayments:
             parts = query.data.split(":")
             action = parts[1] if len(parts) > 1 else ""
             admin = action in {"adminlist", "adminview", "admindeliver", "refund",
-                               "confirm_refund", "resolve_granted", "resolve_ungranted"}
+                               "confirm_refund", "resolve_granted", "resolve_ungranted", "reconcile"}
             if admin and not self.admin(owner):
                 await query.answer("Доступ запрещён.", show_alert=True)
                 return
@@ -322,6 +367,8 @@ class PassPayments:
                                            "или отозван. Возврат необратим.",
                                            [[pb("Подтверждаю возврат", f"confirm_refund:{oid}", "danger")],
                                             [pb("Отмена", f"adminview:{oid}")]], edit=True)
+                    elif action == "reconcile":
+                        await self.reconcile(message, item)
                     elif action == "confirm_refund":
                         await self.refund(message.bot, oid)
                         await self.detail(message, owner, oid, admin=True, edit=True)
