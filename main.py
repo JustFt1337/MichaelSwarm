@@ -77,14 +77,20 @@ def startup(message):
     print(f"[MichaelSwarm] {message}", flush=True)
 
 
+def stars_mode():
+    """Canonical production switch is on; accept legacy live for compatibility."""
+    mode = os.environ.get("STARS_MODE", "off").strip().lower()
+    return "on" if mode == "live" else mode
+
+
 def configuration_report():
     """Only print allowlisted variable names, never values or secrets."""
     def present(name):
         return bool(os.environ.get(name, "").strip())
 
-    mode = os.environ.get("STARS_MODE", "off").strip().lower()
+    mode = stars_mode()
     sandbox = mode == "test"
-    live = mode == "live"
+    live = mode == "on"
     oauth_names = ("ROBLOX_OAUTH_CLIENT_ID", "ROBLOX_OAUTH_CLIENT_SECRET",
                    "ROBLOX_OAUTH_REDIRECT_URI")
     oauth_partial = any(present(name) for name in oauth_names)
@@ -147,10 +153,10 @@ async def main():
     if admin_id and not re.fullmatch(ID_PATTERN, admin_id):
         raise SystemExit("ADMIN_TELEGRAM_ID должен содержать числовой ID.")
 
-    mode = os.environ.get("STARS_MODE", "off").strip().lower()
-    if mode not in {"off", "test", "live"}:
-        raise SystemExit("STARS_MODE: разрешены off, test и live.")
-    live = mode == "live"
+    mode = stars_mode()
+    if mode not in {"off", "test", "on"}:
+        raise SystemExit("STARS_MODE: разрешены off, test и on (live — прежнее имя on).")
+    live = mode == "on"
     price = 0
     if live:
         if os.environ.get("PASS_SALES_APPROVED", "0") != "1":
