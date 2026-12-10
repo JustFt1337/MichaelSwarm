@@ -7,7 +7,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPrevie
 
 from privacy import PRIVACY_URL, SUPPORT, TERMS_URL
 from stars import PRICE
-from pass_access import access_rows
+from pass_access import access_rows, GAME_URL, CHAT_URL
 from referrals import price_label, price_description
 from roblox_profile import avatar_url
 from ui_v2 import media_panel, profile_widget, retire_panel, rich_html, simple_profile_widget, try_profile_widget, try_rich
@@ -95,11 +95,15 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
         return (f"<b>{title}</b>\n\n{description}\n\n🚧 Раздел в разработке.",
                 keyboard([back("Статистика", "stats")]))
     if name == "profile":
-        footer = [[button("Мои покупки", "purchases_profile")], *referral_rows,
-                  [button("⚙ Настройки", "settings")], [back()]]
+        purchases = button("🛒 Покупки", "purchases_profile")
+        settings = button("⚙️ Настройки", "settings")
+        referral = InlineKeyboardButton(text="🎁 Рефералка", callback_data="ref:home") if referral_enabled else None
         if not linked:
+            rows = [[button("Привязать Roblox", "link", "primary")], [purchases, settings]]
+            if referral:
+                rows.append([referral])
             return ("👤 <b>Мой профиль</b>\n\nАккаунт Roblox ещё не привязан.",
-                    keyboard([button("Привязать Roblox", "link", "primary")], *footer))
+                    keyboard(*rows, [back()]))
         username = profile.username if profile else None
         display = profile.display_name if profile else None
         profile_url = f"https://www.roblox.com/users/{linked}/profile"
@@ -114,10 +118,21 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
                         f"Пропуск в игру: {live_price} ⭐. Статус заказа — в «Мои покупки»." if live_price else
                         "Пропуск в игру: статус заказа — в «Мои покупки»." if orders_enabled else
                         "Пропуск в игру: продажи закрыты."])
+        roblox_profile = InlineKeyboardButton(text="🌐 Профиль", url=profile_url)
         if member is True:
             caption.extend(["", "<b>Обязательно вступите в закрытый чат!</b>"])
-            footer = access_rows() + footer
-        return "\n".join(caption), keyboard([InlineKeyboardButton(text="Открыть профиль Roblox", url=profile_url)], *footer)
+            rows = [
+                [InlineKeyboardButton(text="🎮 Игра", url=GAME_URL, style="primary"),
+                 InlineKeyboardButton(text="💬 Чат", url=CHAT_URL)],
+                [roblox_profile, purchases],
+                [referral, settings] if referral else [settings],
+            ]
+        else:
+            rows = [[roblox_profile, button("🛍 Магазин", "shop")],
+                    [purchases, referral] if referral else [purchases, settings]]
+            if referral:
+                rows.append([settings])
+        return "\n".join(caption), keyboard(*rows, [back()])
     if name == "settings":
         rows = []
         if linked:
