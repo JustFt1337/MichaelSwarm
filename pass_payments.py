@@ -14,6 +14,7 @@ from aiogram.types import InlineKeyboardButton, LabeledPrice, Message
 from menu import back, button, keyboard, link, show_panel
 from pass_orders import CURRENCY, OrderError
 from pass_access import access_rows
+from referrals import discounted_price, price_description, price_label
 from roblox import RobloxError
 from storage import StorageError
 
@@ -26,7 +27,7 @@ LABELS = {
     "awaiting_request": "Нужна заявка в группу", "review": "Нужна проверка",
     "granted": "Доступ выдан", "refunding": "Возврат обрабатывается",
     "refund_review": "Проверка возврата", "refunded": "Возвращено",
-    "cancelled": "Отменено",
+    "cancelled": "Отменено", "reward_ready": "Награда готова к выдаче",
 }
 FAILURES = (RobloxError, aiohttp.ClientError, TimeoutError, ValueError, TypeError, AttributeError)
 
@@ -37,11 +38,19 @@ def pb(text, action, style=None):
 
 class PassPayments:
     def __init__(self, store, links, roblox, lock, documents, admin_id, group_id,
-                 privacy, terms, *, enabled=False, price=0, access=None):
+                 privacy, terms, *, enabled=False, price=0, access=None, referrals=None, discount=20):
         self.store, self.links, self.roblox, self.lock = store, links, roblox, lock
         self.documents, self.admin_id, self.group_id = documents, str(admin_id), group_id
         self.privacy, self.terms, self.enabled, self.price = privacy, terms, enabled, price
         self.access = access
+        self.referrals, self.discount = referrals, discount
+
+    def reward_available(self, owner, subject):
+        return bool(self.referrals and subject and self.store.reward_available(owner, subject))
+
+    def quote(self, owner, subject):
+        referrer = self.referrals.attribution(owner, subject) if self.referrals and subject else None
+        return (discounted_price(self.price, self.discount), referrer) if referrer else (self.price, None)
 
     def admin(self, owner):
         return bool(self.admin_id) and str(owner) == self.admin_id
@@ -76,7 +85,7 @@ class PassPayments:
         if admin and not self.admin(owner):
             return
         orders, more = self.store.list(None if admin else owner, offset)
-        rows = [[pb(f"#{o['id'][:8]} · {o['amount']} ⭐ · {LABELS[o['state']]}",
+        rows = [[pb(f"#{o['id'][:8]} · {'Награда' if o.get('kind') == 'reward' else str(o['amount']) + ' ⭐'} · {LABELS[o['state']]}",
                     f"{'adminview' if admin else 'view'}:{o['id']}")] for o in orders]
         navigation = []
         prefix = "adminlist" if admin else "list"
@@ -99,8 +108,10 @@ class PassPayments:
             await self.display(message, "Заказ недоступен.", [[back()]], edit=edit)
             return
         state = item["state"]
+        reward = item.get("kind") == "reward"
+        cost = "Реферальная награда · бесплатно" if reward else f"{item['amount']} ⭐"
         text = (f"🎟 <b>Заказ #{oid[:8]}</b>\n\nПропуск в Michael Swarm\n"
-                f"Стоимость: {item['amount']} ⭐\nСтатус: {LABELS[state]}\n"
+                f"Стоимость: {cost}\nСтатус: {LABELS[state]}\n"
                 f"Roblox ID: <code>{item['roblox']}</code>")
         rows = []
         if state == "granted" and not admin:
@@ -110,11 +121,11 @@ class PassPayments:
             text += "\n\nОтправьте заявку в группу Roblox, затем повторите выдачу."
             rows.append([InlineKeyboardButton(text="Открыть группу Roblox",
                          url=f"https://www.roblox.com/communities/{self.group_id}")])
-        if self.enabled and state in {"paid", "awaiting_request"}:
+        if self.enabled and state in {"paid", "awaiting_request", "reward_ready"}:
             rows.append([pb("Выдать доступ" if admin else "Получить доступ",
                             f"{'admindeliver' if admin else 'deliver'}:{oid}", "primary")])
         if admin:
-            if state in {"paid", "awaiting_request"}:
+            if not reward and state in {"paid", "awaiting_request"}:
                 rows.append([pb("Возврат Stars", f"refund:{oid}", "danger")])
             if state in {"review", "awaiting_request"}:
                 text += "\n\nПроверь членство в Roblox вручную. Не повторяй выдачу вслепую."
@@ -125,7 +136,7 @@ class PassPayments:
                 text += "\n\nСверь транзакции Telegram: счёт мог быть оплачен с задержкой."
             if state == "refund_review":
                 text += "\n\nПроверь фактический возврат в истории транзакций Telegram."
-            if state in {"authorized", "refund_review", "paid", "review", "granted", "awaiting_request"}:
+            if not reward and state in {"authorized", "refund_review", "paid", "review", "granted", "awaiting_request"}:
                 rows.append([pb("Сверить транзакции Telegram", f"reconcile:{oid}")])
         rows.append([button("Поддержка", "help")])
         rows.append([pb("‹ К заказам", "adminlist:0" if admin else "list:0")])
@@ -146,7 +157,14 @@ class PassPayments:
         if member is not False:
             await message.answer("Не удалось проверить наличие доступа. Покупка временно недоступна.")
             return
-        text = (f"🎟 <b>Пропуск в Michael Swarm</b>\n\nЦена: {self.price} ⭐\n"
+        if self.reward_available(owner, subject):
+            await self.display(message, "🎁 <b>Ваша бесплатная проходка уже доступна!</b>", 
+                               [[InlineKeyboardButton(text="Получить проходку бесплатно", callback_data="ref:home", style="primary")],
+                                [back("Магазин", "shop")]], edit=True)
+            return
+        amount, referrer = self.quote(owner, subject)
+        price_note = price_description(amount, self.price, self.discount)
+        text = (f"🎟 <b>Пропуск в Michael Swarm</b>\n\n{price_note}\n"
                 f"Roblox ID: <code>{subject}</code>\n\n"
                 "Сначала отправьте заявку в группу Roblox. Оплата привязана к этому аккаунту. "
                 "После предоставления доступа добровольный возврат при изменении решения не предусмотрен. "
@@ -155,11 +173,11 @@ class PassPayments:
                 + link("Политика конфиденциальности", self.privacy))
         await self.display(message, text, [
             [InlineKeyboardButton(text="Открыть группу Roblox", url=f"https://www.roblox.com/communities/{self.group_id}")],
-            [pb(f"Принимаю · оплатить {self.price} ⭐", f"confirm:{self.price}:{subject}", "primary")],
+            [pb(f"Принимаю · {price_label(amount, self.price, self.discount)}", f"confirm:{amount}:{subject}", "primary")],
             [back("Магазин", "shop")]], edit=True)
 
     async def invoice(self, message, owner, price, subject):
-        if not self.enabled or price != str(self.price) or subject != self.linked(owner):
+        if not self.enabled or subject != self.linked(owner) or price != str(self.quote(owner, subject)[0]):
             await message.answer("Цена или привязка изменилась. Откройте магазин заново.")
             return
         if not await self.documents.available():
@@ -182,14 +200,18 @@ class PassPayments:
             await message.answer("Отправьте заявку в группу с привязанного аккаунта. Если уже состоите в группе, не оплачивайте повторно.")
             return
         try:
-            oid = self.store.create(owner, subject, self.price)
+            amount, referrer = self.quote(owner, subject)
+            if str(amount) != price:
+                await message.answer("Цена изменилась. Откройте магазин заново.")
+                return
+            oid = self.store.create(owner, subject, amount, referrer=referrer, prefer_reward=self.referrals is not None)
         except OrderError as exc:
             await message.answer(str(exc), reply_markup=keyboard([pb("Мои покупки", "list:0")]))
             return
         await message.answer_invoice(title="Пропуск Michael Swarm",
                                      description="Разовый доступ для привязанного аккаунта Roblox.",
                                      payload=PREFIX + oid, currency=CURRENCY, provider_token="",
-                                     prices=[LabeledPrice(label="Пропуск", amount=self.price)],
+                                     prices=[LabeledPrice(label="Пропуск", amount=amount)],
                                      start_parameter="michaelswarm_pass")
 
     async def checkout(self, query):
@@ -213,7 +235,7 @@ class PassPayments:
                         pending = None
                     if pending and subject == self.linked(owner):
                         ok = self.store.authorize(oid, owner, subject, query.currency,
-                                                  query.total_amount, query.id)
+                                                  query.total_amount, query.id, prefer_reward=self.referrals is not None)
         except (StorageError, sqlite3.Error):
             logger.warning("Live checkout validation failed.")
         await query.answer(ok=ok, **({} if ok else {"error_message":
@@ -224,7 +246,7 @@ class PassPayments:
             return
         # The same lock is used by /approve, and the DB transition is atomic.
         async with self.lock:
-            item = self.store.transition(oid, {"paid", "awaiting_request"}, "delivering")
+            item = self.store.begin_delivery(oid)
             if not item:
                 return
             try:
@@ -236,20 +258,36 @@ class PassPayments:
             except FAILURES:
                 # A POST may have succeeded despite a timeout. No blind retry.
                 state = "review"
-            self.store.transition(oid, {"delivering"}, state)
+            updated = self.store.transition(oid, {"delivering"}, state)
+            if not updated:
+                return
+        reward = item.get("kind") == "reward"
         text = ("✅ Оплата подтверждена. Заявка в Roblox принята." if state == "granted" else
                 "Оплата подтверждена. Не найдена заявка в группу Roblox; проверьте заявку или обратитесь в поддержку."
                 if state == "awaiting_request" else
                 "Оплата подтверждена. Выдача требует проверки администратором; повторно не оплачивайте.")
         if state == "granted":
-            await self.send_success(bot, item["owner"])
+            await self.send_success(bot, item["owner"], reward=reward)
+            await self.notify_referrer(bot, item)
         else:
+            if reward:
+                text = ("Бесплатная проходка зарезервирована. Подайте заявку в группу Roblox и повторите выдачу."
+                        if state == "awaiting_request" else "Выдача бесплатной проходки требует проверки администратора.")
             await self.notify(bot, item["owner"], text, [[pb("Открыть заказ", f"view:{oid}")]])
         await self.notify(bot, self.admin_id, f"Заказ #{oid[:8]} · {LABELS[state]}",
                           [[pb("Открыть заказ", f"adminview:{oid}")]])
 
-    async def send_success(self, bot, owner):
-        await self.notify(bot, owner, "✅ <b>Успешная оплата!</b>\n\n"
+    async def notify_referrer(self, bot, item):
+        target = item.get("referrer")
+        if (target and self.referrals and self.referrals.active_pair(*target)
+                and item.get("kind", "purchase") == "purchase"):
+            count = self.store.referral_progress(*target)
+            await self.notify(bot, target[0], f"🎁 Подтверждённые покупки по вашей ссылке: {min(count, 2)}/2.",
+                              [[InlineKeyboardButton(text="Реферальная программа", callback_data="ref:home")]])
+
+    async def send_success(self, bot, owner, *, reward=False):
+        title = "🎁 <b>Бесплатная проходка получена!</b>" if reward else "✅ <b>Успешная оплата!</b>"
+        await self.notify(bot, owner, title + "\n\n"
                           "Проходка в Michael Swarm получена. Теперь вы можете зайти в игру!\n\n"
                           "💬 <b>Обязательно вступите в закрытый чат Michael Swarm!</b>\n"
                           "Отправьте заявку с этого же Telegram-аккаунта. Бот проверит ваш доступ.",
@@ -397,12 +435,12 @@ class PassPayments:
                     elif action in {"deliver", "admindeliver"}:
                         await self.deliver(message.bot, oid)
                         await self.detail(message, owner, oid, admin=admin, edit=True)
-                    elif action == "refund" and item["state"] in {"paid", "awaiting_request"}:
+                    elif action == "refund" and item.get("kind") != "reward" and item["state"] in {"paid", "awaiting_request"}:
                         await self.display(message, "Возврат всей суммы Stars. Сначала вручную проверь, что доступ не выдан "
                                            "или отозван. Возврат необратим.",
                                            [[pb("Подтверждаю возврат", f"confirm_refund:{oid}", "danger")],
                                             [pb("Отмена", f"adminview:{oid}")]], edit=True)
-                    elif action == "reconcile":
+                    elif action == "reconcile" and item.get("kind") != "reward":
                         await self.reconcile(message, item)
                     elif action == "confirm_refund":
                         await self.refund(message.bot, oid)
@@ -412,7 +450,8 @@ class PassPayments:
                         expected = {"review", "awaiting_request"} if state == "granted" else {"review"}
                         updated = self.store.transition(oid, expected, state)
                         if updated and state == "granted":
-                            await self.send_success(message.bot, updated["owner"])
+                            await self.send_success(message.bot, updated["owner"], reward=updated.get("kind") == "reward")
+                            await self.notify_referrer(message.bot, updated)
                         await self.detail(message, owner, oid, admin=True, edit=True)
             except (StorageError, sqlite3.Error):
                 await message.answer("Не удалось обработать заказ. Не оплачивайте повторно; обратитесь в поддержку.")
