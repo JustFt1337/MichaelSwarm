@@ -188,7 +188,7 @@ async def main():
                 text += (f'\n\n<a href="{escape(privacy, quote=True)}">Политика конфиденциальности</a>'
                          f'\n<a href="{escape(terms, quote=True)}">Условия использования</a>')
             await panel(message, text, keyboard(
-                [button("Продолжить" if docs else "Подтвердить", f"ok:{action}:{ticket}",
+                [button("Принимаю и продолжаю" if docs else "Подтвердить", f"ok:{action}:{ticket}",
                         "primary" if docs else "danger"),
                  button("Отмена", f"no:{action}:{ticket}")]), edit=edit)
 
@@ -205,7 +205,8 @@ async def main():
             else:
                 await prompt(message, telegram_id, "consent",
                              "<b>Привязка Roblox</b>\n\nБот сохраняет связку Roblox ID и Telegram ID в зашифрованной базе. "
-                             "Имя и аватар для профиля остаются только в памяти. Токены входа не сохраняются.",
+                             "Имя и аватар для профиля остаются только в памяти. Токены входа не сохраняются. "
+                              "Перед продолжением ознакомьтесь с условиями использования и политикой конфиденциальности.",
                              edit=edit, docs=True)
 
         def data_text(owner):
@@ -231,7 +232,7 @@ async def main():
             telegram_id = message.from_user.id
             args = command.args or ""
             if not args.startswith("link_"):
-                await render(message, "home", telegram_id)
+                await render(message, "welcome" if links and not links.linked_roblox(telegram_id) else "home", telegram_id)
                 return
             if links is None:
                 await message.answer("Привязка Roblox пока не настроена.", reply_markup=keyboard([back()]))
@@ -244,6 +245,32 @@ async def main():
             await panel(message, f"<b>Это твой аккаунт?</b>\n\nRoblox ID: <code>{subject}</code>",
                         keyboard([button("Привязать", f"bind:{ticket}", "primary"),
                                   button("Отмена", f"unbind_ticket:{ticket}")]))
+
+        @dp.message(Command("emojis"))
+        async def emoji_catalog(message: Message):
+            if not message.from_user or str(message.from_user.id) != admin_id:
+                return
+            try:
+                pack = await message.bot.get_sticker_set(name="beeswarmstickers_by_fStikBot")
+            except TelegramAPIError:
+                await message.answer("Не удалось загрузить набор эмодзи. Попробуйте позже.")
+                return
+            stickers = [sticker for sticker in pack.stickers if sticker.custom_emoji_id]
+            if not stickers:
+                await message.answer("В наборе не найдено кастомных эмодзи.")
+                return
+            await message.answer("Эмодзи Michael Swarm. Выберите номера для приветствия, магазина, статистики, профиля и помощи.")
+            for offset in range(0, len(stickers), 20):
+                rich, plain = [], []
+                for number, sticker in enumerate(stickers[offset:offset + 20], offset + 1):
+                    emoji = escape(sticker.emoji or "🌟")
+                    emoji_id = escape(sticker.custom_emoji_id, quote=True)
+                    rich.append(f'{number}. <tg-emoji emoji-id="{emoji_id}">{emoji}</tg-emoji> · <code>{emoji_id}</code>')
+                    plain.append(f"{number}. {emoji} · <code>{emoji_id}</code>")
+                try:
+                    await message.answer("\n".join(rich), parse_mode="HTML")
+                except TelegramBadRequest:
+                    await message.answer("\n".join(plain), parse_mode="HTML")
 
         @dp.message(Command("roblox"))
         async def link_roblox(message: Message):
@@ -284,7 +311,7 @@ async def main():
             if action == "invoice":
                 payload = orders.create(telegram_id)
                 await query.message.answer_invoice(
-                    title="Hybrids · тестовый пропуск",
+                    title="Michael Swarm · тестовый пропуск",
                     description="Песочница Telegram. Не выдаёт доступ к Roblox.",
                     payload=payload, currency=CURRENCY, provider_token="",
                     prices=[LabeledPrice(label="Тестовый пропуск", amount=PRICE)],
@@ -363,7 +390,8 @@ async def main():
                     text = ("Данные удалены из активного хранилища бота. Переписка, системы Roblox и резервные копии не изменены."
                             if kind == "delete" else "Аккаунт отвязан. Можно привязать другой. Разрешения в Roblox не изменены.")
                     await panel(query.message, text, keyboard([back("Мой аккаунт", "profile")]), edit=True)
-            elif action in {"home", "pass", "profile", "settings", "help", "privacy", "terms"}:
+            elif action in {"home", "welcome", "shop", "pass", "purchases", "purchases_profile", "stats", "stats_game",
+                            "stats_macro", "profile", "settings", "help", "faq", "documents", "privacy", "terms"}:
                 await render(query.message, action, telegram_id, edit=True)
 
         @dp.pre_checkout_query()
