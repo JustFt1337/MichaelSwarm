@@ -94,12 +94,38 @@ class NavigationTests(unittest.IsolatedAsyncioTestCase):
         await show_screen(message, "shop")
         message.answer.assert_awaited_once()
 
-    async def test_explicit_classic_mode(self):
+    async def test_widget_rejection_retries_with_same_avatar(self):
         message = mock_message()
-        await show_screen(message, "profile", linked="123", modern=False)
-        message.answer.assert_awaited_once()
-        message.bot.send_widget.assert_not_awaited()
-        message.answer_rich.assert_not_awaited()
+        message.bot.send_widget.side_effect = [
+            TelegramBadRequest(method=SendRichMessage(chat_id=123, rich_message={"html": "<p>x</p>"}),
+                               message="Bad Request: invalid widget"),
+            SimpleNamespace(widget=object()),
+        ]
+        buf = BytesIO()
+        Image.new("RGB", (64, 64), "blue").save(buf, "PNG")
+        avatar = encode_avatar(buf.getvalue())
+        await show_screen(message, "profile", linked="123", avatar_data=avatar, edit=True)
+        self.assertEqual(message.bot.send_widget.await_count, 2)
+        for call in message.bot.send_widget.await_args_list:
+            self.assertIn(avatar, call.kwargs["html"])
+            self.assertEqual(call.kwargs["width"], 340)
+        message.delete.assert_awaited_once()
+
+    async def test_both_widget_attempts_rejected_use_rich_profile(self):
+        message = mock_message()
+        message.bot.send_widget.side_effect = TelegramBadRequest(
+            method=SendRichMessage(chat_id=123, rich_message={"html": "<p>x</p>"}),
+            message="Bad Request: unsupported method",
+        )
+        await show_screen(message, "profile", linked="123")
+        self.assertEqual(message.bot.send_widget.await_count, 2)
+        message.answer_rich.assert_awaited_once()
+
+    def test_help_has_no_interface_switch_commands(self):
+        text, _ = screen("help")
+        self.assertNotIn("/classic", text)
+        self.assertNotIn("/modern", text)
+        self.assertNotIn("@gmail", text)
 
 
 if __name__ == "__main__":
