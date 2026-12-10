@@ -31,7 +31,7 @@ def link(text, url):
 def screen(name, *, linked=None, test_checkout=False, profile=None,
            privacy=PRIVACY_URL, terms=TERMS_URL, support_enabled=False, is_admin=False,
            live_price=None, orders_enabled=False, member=None, access_checked=False,
-           referral_enabled=False, base_price=None):
+           referral_enabled=False, base_price=None, reward_available=False):
     referral_rows = ([[InlineKeyboardButton(text="🎁 Пригласи друзей", callback_data="ref:home")]]
                      if referral_enabled else [])
     price_text = (f"По приглашению: {live_price} ⭐ вместо {base_price} ⭐"
@@ -62,6 +62,10 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
         if linked and access_checked and member is None:
             return (f"{title}\n\nНе удалось проверить наличие доступа. Покупка временно недоступна.",
                     keyboard([button("Проверить снова", "pass", "primary")], [back("Магазин", "shop")]))
+        if reward_available:
+            return (f"{title}\n\n🎁 <b>Ваша бесплатная проходка уже доступна!</b>",
+                    keyboard([InlineKeyboardButton(text="Получить бесплатно", callback_data="ref:home", style="primary")],
+                             [back("Магазин", "shop")]))
         if live_price:
             rows = ([InlineKeyboardButton(text=f"Купить · {live_price} ⭐", callback_data="pay:buy", style="primary")]
                     if linked else [button("Привязать Roblox", "link", "primary")])
