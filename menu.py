@@ -139,7 +139,7 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
 
 async def show_screen(message, name, *, edit=False, avatar_data=None, widgets_enabled=False, **kwargs):
     text, markup = screen(name, **kwargs)
-    if widgets_enabled and name == "profile" and kwargs.get("linked"):
+    if widgets_enabled and not kwargs.get("orders_enabled") and name == "profile" and kwargs.get("linked"):
         profile = kwargs.get("profile")
         html = profile_widget(profile, avatar_data)
         # Caption provides a compact text identity on clients without widgets.
