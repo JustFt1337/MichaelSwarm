@@ -118,6 +118,7 @@ async def main():
     key = None if sandbox else required("ROBLOX_API_KEY")
     oauth = None if sandbox else oauth_config()
     links = oauth[0] if oauth else None
+    widgets_enabled = os.environ.get("PROFILE_WIDGETS_ENABLED", "0").strip() == "1"
     support_flag = os.environ.get("SUPPORT_TICKETS_ENABLED", "0").strip()
     if support_flag not in {"0", "1"}:
         raise SystemExit("SUPPORT_TICKETS_ENABLED: 0 или 1.")
@@ -193,14 +194,14 @@ async def main():
             avatar_data = None
             if name == "profile" and linked:
                 profile = await profiles.get(telegram_id, linked, refresh=refresh)
-                if profile and profile.avatar:
+                if widgets_enabled and profile and profile.avatar:
                     avatar_data = await compact_avatar(session, profile.avatar)
                 if links.linked_roblox(telegram_id) != linked:
                     return  # Deleted or relinked during the request.
             try:
                 await show_screen(message, name, edit=edit, linked=linked, profile=profile,
                                   test_checkout=may_test(telegram_id),
-                                  privacy=privacy, terms=terms, avatar_data=avatar_data,
+                                  privacy=privacy, terms=terms, avatar_data=avatar_data, widgets_enabled=widgets_enabled,
                                   support_enabled=support_ui is not None,
                                   is_admin=bool(admin_id) and str(telegram_id) == admin_id)
             except TelegramBadRequest as exc:

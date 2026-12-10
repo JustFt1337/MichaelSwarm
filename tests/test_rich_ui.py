@@ -70,7 +70,7 @@ class NavigationTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_widget_replaces_message_and_keeps_native_buttons(self):
         message = mock_message()
-        await show_screen(message, "profile", linked="123", edit=True)
+        await show_screen(message, "profile", linked="123", edit=True, widgets_enabled=True)
         args = message.bot.send_widget.await_args.kwargs
         self.assertFalse(args["allow_queries"])
         self.assertFalse(args["is_shared"])
@@ -104,7 +104,7 @@ class NavigationTests(unittest.IsolatedAsyncioTestCase):
         buf = BytesIO()
         Image.new("RGB", (64, 64), "blue").save(buf, "PNG")
         avatar = encode_avatar(buf.getvalue())
-        await show_screen(message, "profile", linked="123", avatar_data=avatar, edit=True)
+        await show_screen(message, "profile", linked="123", avatar_data=avatar, edit=True, widgets_enabled=True)
         self.assertEqual(message.bot.send_widget.await_count, 2)
         for call in message.bot.send_widget.await_args_list:
             self.assertIn(avatar, call.kwargs["html"])
@@ -117,8 +117,24 @@ class NavigationTests(unittest.IsolatedAsyncioTestCase):
             method=SendRichMessage(chat_id=123, rich_message={"html": "<p>x</p>"}),
             message="Bad Request: unsupported method",
         )
-        await show_screen(message, "profile", linked="123")
+        await show_screen(message, "profile", linked="123", widgets_enabled=True)
         self.assertEqual(message.bot.send_widget.await_count, 2)
+        message.answer_rich.assert_awaited_once()
+
+    async def test_default_profile_skips_widgets_and_requests_small_preview(self):
+        message = mock_message()
+        profile = SimpleNamespace(username="Player", display_name="Player",
+                                  avatar="https://tr.rbxcdn.com/avatar.png")
+        await show_screen(message, "profile", linked="123", profile=profile)
+        message.bot.send_widget.assert_not_awaited()
+        preview = message.answer.await_args.kwargs["link_preview_options"]
+        self.assertTrue(preview.prefer_small_media)
+        self.assertEqual(preview.url, profile.avatar)
+
+    async def test_default_profile_without_avatar_keeps_rich_text(self):
+        message = mock_message()
+        await show_screen(message, "profile", linked="123")
+        message.bot.send_widget.assert_not_awaited()
         message.answer_rich.assert_awaited_once()
 
     def test_help_has_no_interface_switch_commands(self):

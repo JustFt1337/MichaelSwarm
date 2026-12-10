@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 
 from menu import screen
 from support_tickets import RETENTION, SupportTickets, TicketError
-from support_ui import SupportUI
+from support_ui import SupportUI, history_pages, HISTORY_LIMIT
 from storage import StorageError
 
 
@@ -107,6 +107,26 @@ class TicketUITests(unittest.IsolatedAsyncioTestCase):
         ui = SupportUI(store, "999", "https://example.com/privacy")
         await ui.queue(AsyncMock(), 111, admin=True)
         store.list.assert_not_called()
+
+    def test_history_groups_messages_and_preserves_attachments(self):
+        photo = {"kind": "photo", "file_id": "id", "size": 20}
+        messages = [["user", 1800000000, "<question>", photo],
+                    ["admin", 1800000001, "Answer"],
+                    ["user", 1800000002, "Thanks"]]
+        pages = history_pages(messages, admin=True)
+        self.assertEqual(len(pages), 1)
+        self.assertEqual(len(pages[0]), 3)
+        self.assertIn("&lt;question&gt;", pages[0][0][1])
+        self.assertEqual(pages[0][0][2], photo)
+
+    def test_long_history_is_not_truncated(self):
+        messages = [["user", 1800000000 + i, "😀" * 1200] for i in range(7)]
+        pages = history_pages(messages)
+        entries = [item for page in pages for item in page]
+        self.assertEqual([x[0] for x in entries], list(range(7)))
+        self.assertTrue(all(x[1].count("😀") == 1200 for x in entries))
+        self.assertTrue(all(sum(len(x[1].encode("utf-16-le")) // 2 + 4
+                                for x in page) <= HISTORY_LIMIT for page in pages))
 
     def test_menu_access(self):
         def callbacks(name, **kwargs):
