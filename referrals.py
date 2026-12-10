@@ -144,3 +144,18 @@ class Referrals(EncryptedDB):
 def discounted_price(price, percent):
     """Round down the discount, not the payable amount; never create a zero-Star invoice."""
     return max(1, price - price * percent // 100)
+
+
+def price_label(amount, base, percent):
+    """Plain-text button label; Telegram inline buttons do not parse HTML."""
+    if amount < base:
+        return f"⭐️ {amount} (−{percent}%)"
+    return f"⭐️ {amount}"
+
+
+def price_description(amount, base, percent):
+    """HTML message text. Show the real charged amount and the nominal discount."""
+    if amount < base:
+        return f"По приглашению: <s>{base} ⭐</s> → <b>{amount} ⭐</b> (−{percent}%)"
+    return f"Стоимость: <b>{amount} ⭐</b>"
+
