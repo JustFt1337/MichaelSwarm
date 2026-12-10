@@ -13,6 +13,7 @@ from aiogram.types import InlineKeyboardButton, LabeledPrice, Message
 
 from menu import back, button, keyboard, link, show_panel
 from pass_orders import CURRENCY, OrderError
+from pass_access import access_rows
 from roblox import RobloxError
 from storage import StorageError
 
@@ -36,10 +37,11 @@ def pb(text, action, style=None):
 
 class PassPayments:
     def __init__(self, store, links, roblox, lock, documents, admin_id, group_id,
-                 privacy, terms, *, enabled=False, price=0):
+                 privacy, terms, *, enabled=False, price=0, access=None):
         self.store, self.links, self.roblox, self.lock = store, links, roblox, lock
         self.documents, self.admin_id, self.group_id = documents, str(admin_id), group_id
         self.privacy, self.terms, self.enabled, self.price = privacy, terms, enabled, price
+        self.access = access
 
     def admin(self, owner):
         return bool(self.admin_id) and str(owner) == self.admin_id
@@ -59,11 +61,12 @@ class PassPayments:
             if "message is not modified" not in str(exc).lower():
                 raise
 
-    async def notify(self, bot, target, text, rows):
+    async def notify(self, bot, target, text, rows, *, html=False):
         if not target:
             return False
         try:
-            await bot.send_message(int(target), text, reply_markup=keyboard(*rows))
+            await bot.send_message(int(target), text, reply_markup=keyboard(*rows),
+                                   **({"parse_mode": "HTML"} if html else {}))
             return True
         except TelegramAPIError:
             logger.warning("Payment notification was not delivered.")
@@ -100,6 +103,9 @@ class PassPayments:
                 f"Стоимость: {item['amount']} ⭐\nСтатус: {LABELS[state]}\n"
                 f"Roblox ID: <code>{item['roblox']}</code>")
         rows = []
+        if state == "granted" and not admin:
+            text += "\n\n<b>Обязательно вступите в закрытый чат Michael Swarm!</b>"
+            rows.extend(access_rows())
         if state == "awaiting_request":
             text += "\n\nОтправьте заявку в группу Roblox, затем повторите выдачу."
             rows.append([InlineKeyboardButton(text="Открыть группу Roblox",
@@ -131,6 +137,15 @@ class PassPayments:
             await message.answer("Для покупки нужна привязка Roblox и открытые продажи.",
                                  reply_markup=keyboard([button("Профиль", "profile")], [back()]))
             return
+        member = await self.access.membership(owner, subject) if self.access else None
+        if member is True:
+            await self.display(message, "✅ <b>Пропуск уже есть!</b>\n\nПовторная покупка не требуется. "
+                               "<b>Обязательно вступите в закрытый чат!</b>",
+                               [*access_rows(), [back("Магазин", "shop")]], edit=True)
+            return
+        if member is not False:
+            await message.answer("Не удалось проверить наличие доступа. Покупка временно недоступна.")
+            return
         text = (f"🎟 <b>Пропуск в Michael Swarm</b>\n\nЦена: {self.price} ⭐\n"
                 f"Roblox ID: <code>{subject}</code>\n\n"
                 "Сначала отправьте заявку в группу Roblox. Оплата привязана к этому аккаунту. "
@@ -153,9 +168,15 @@ class PassPayments:
         try:
             async with asyncio.timeout(6):
                 async with self.lock:
-                    pending = await self.roblox.pending_request(subject)
+                    member = await self.roblox.is_member(subject)
+                    pending = await self.roblox.pending_request(subject) if member is False else None
         except FAILURES:
             await message.answer("Не удалось проверить заявку Roblox. Попробуйте позже.")
+            return
+        if member is True and subject == self.linked(owner):
+            await self.display(message, "✅ <b>Пропуск уже есть!</b>\n\nПовторная покупка не требуется. "
+                               "<b>Обязательно вступите в закрытый чат!</b>",
+                               [*access_rows(), [back("Магазин", "shop")]])
             return
         if not pending or subject != self.linked(owner):
             await message.answer("Отправьте заявку в группу с привязанного аккаунта. Если уже состоите в группе, не оплачивайте повторно.")
@@ -186,7 +207,8 @@ class PassPayments:
                     try:
                         async with asyncio.timeout(4):
                             async with self.lock:
-                                pending = await self.roblox.pending_request(subject)
+                                member = await self.roblox.is_member(subject)
+                                pending = await self.roblox.pending_request(subject) if member is False else None
                     except FAILURES:
                         pending = None
                     if pending and subject == self.linked(owner):
@@ -208,6 +230,8 @@ class PassPayments:
             try:
                 async with asyncio.timeout(30):
                     granted = await self.roblox.approve(item["roblox"])
+                    if not granted:
+                        granted = await self.roblox.is_member(item["roblox"]) is True
                 state = "granted" if granted else "awaiting_request"
             except FAILURES:
                 # A POST may have succeeded despite a timeout. No blind retry.
@@ -217,9 +241,19 @@ class PassPayments:
                 "Оплата подтверждена. Не найдена заявка в группу Roblox; проверьте заявку или обратитесь в поддержку."
                 if state == "awaiting_request" else
                 "Оплата подтверждена. Выдача требует проверки администратором; повторно не оплачивайте.")
-        await self.notify(bot, item["owner"], text, [[pb("Открыть заказ", f"view:{oid}")]])
+        if state == "granted":
+            await self.send_success(bot, item["owner"])
+        else:
+            await self.notify(bot, item["owner"], text, [[pb("Открыть заказ", f"view:{oid}")]])
         await self.notify(bot, self.admin_id, f"Заказ #{oid[:8]} · {LABELS[state]}",
                           [[pb("Открыть заказ", f"adminview:{oid}")]])
+
+    async def send_success(self, bot, owner):
+        await self.notify(bot, owner, "✅ <b>Успешная оплата!</b>\n\n"
+                          "Проходка в Michael Swarm получена. Теперь вы можете зайти в игру!\n\n"
+                          "💬 <b>Обязательно вступите в закрытый чат Michael Swarm!</b>\n"
+                          "Отправьте заявку с этого же Telegram-аккаунта. Бот проверит ваш доступ.",
+                          access_rows(), html=True)
 
     async def successful(self, message):
         if not message.from_user:
@@ -376,7 +410,9 @@ class PassPayments:
                     elif action in {"resolve_granted", "resolve_ungranted"}:
                         state = "granted" if action == "resolve_granted" else "awaiting_request"
                         expected = {"review", "awaiting_request"} if state == "granted" else {"review"}
-                        self.store.transition(oid, expected, state)
+                        updated = self.store.transition(oid, expected, state)
+                        if updated and state == "granted":
+                            await self.send_success(message.bot, updated["owner"])
                         await self.detail(message, owner, oid, admin=True, edit=True)
             except (StorageError, sqlite3.Error):
                 await message.answer("Не удалось обработать заказ. Не оплачивайте повторно; обратитесь в поддержку.")
