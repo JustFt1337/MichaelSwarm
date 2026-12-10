@@ -339,6 +339,7 @@ async def main():
                                   support_enabled=support_ui is not None,
                                   live_price=quoted_price, orders_enabled=payments is not None,
                                   referral_enabled=referral_enabled, base_price=price if live else None,
+                                  reward_available=bool(referral_enabled and linked and payments.reward_available(telegram_id, linked)),
                                   member=member, access_checked=access_checked,
                                   is_admin=bool(admin_id) and str(telegram_id) == admin_id)
             except TelegramBadRequest as exc:
@@ -381,7 +382,7 @@ async def main():
             test = "\nВ песочнице могут храниться только твои тестовые счета и подтверждения, до 7 дней после срока счёта." if orders else ""
             support = (f"\nОбращения в поддержку: {tickets.count_user(owner)}. "
                        "Хранятся до 30 дней с последнего действия или до удаления." if tickets else "")
-            purchase_data = (f"\nЗаказы Stars: {live_orders.count_user(owner)}. Подтверждённые или ожидающие сверки платежи "
+            purchase_data = (f"\nЗаказы и награды: {live_orders.count_user(owner)}. Подтверждённые или ожидающие сверки платежи "
                              "не удаляются автоматически: нужны для выдачи доступа, возвратов и обязательного учёта. "
                              "По вопросам срока хранения обращайтесь в поддержку." if live_orders else "")
             ref_data = ("\nРеферальная запись: есть. Содержит идентификаторы привязки и приглашения; "
