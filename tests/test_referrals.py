@@ -9,7 +9,7 @@ import sqlite3
 from menu import screen
 from pass_orders import OrderError, PassOrders
 from pass_payments import PassPayments
-from referrals import Referrals, ReferralError, RETENTION, discounted_price
+from referrals import Referrals, ReferralError, RETENTION, discounted_price, price_label, price_description
 
 
 class ReferralTests(unittest.TestCase):
@@ -153,12 +153,26 @@ class RewardTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reopened.get(oid)["amount"], 100)
         self.assertEqual(reopened.referral_progress(10, "20"), 0)
 
+    def test_dynamic_price_labels(self):
+        for base, percent, amount in [(50, 20, 40), (200, 15, 170), (99, 20, 80)]:
+            with self.subTest(base=base, percent=percent):
+                self.assertEqual(discounted_price(base, percent), amount)
+                self.assertEqual(price_label(amount, base, percent), f"⭐️ {amount} (−{percent}%)")
+                self.assertIn(f"<s>{base} ⭐</s>", price_description(amount, base, percent))
+                _, markup = screen("pass", linked="21", live_price=amount, base_price=base,
+                                   referral_enabled=True, discount_percent=percent)
+                self.assertIn(f"Купить · ⭐️ {amount} (−{percent}%)", [b.text for row in markup.inline_keyboard for b in row])
+        self.assertEqual(price_label(1, 1, 90), "⭐️ 1")
+        self.assertNotIn("<s>", price_description(1, 1, 90))
+
     def test_referral_menu_flag_and_discount(self):
         for name in ("profile", "shop", "pass"):
             text, markup = screen(name, linked="21", live_price=80, base_price=100, referral_enabled=True)
             self.assertIn("ref:home", [b.callback_data for row in markup.inline_keyboard for b in row])
             if name in {"shop", "pass"}:
-                self.assertIn("80 ⭐ вместо 100 ⭐", text)
+                self.assertIn("<s>100 ⭐</s> → <b>80 ⭐</b> (−20%)", text)
+            if name == "pass":
+                self.assertIn("Купить · ⭐️ 80 (−20%)", [b.text for row in markup.inline_keyboard for b in row])
         _, markup = screen("shop", linked="21", referral_enabled=False)
         self.assertNotIn("ref:home", [b.callback_data for row in markup.inline_keyboard for b in row])
 
