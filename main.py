@@ -252,6 +252,10 @@ async def main():
                                   privacy, terms, discount) if referral_enabled else None)
         if referral_ui:
             referral_ui.register(dp)
+        else:
+            @dp.callback_query(F.data.startswith("ref:"))
+            async def referrals_closed(query: CallbackQuery):
+                await query.answer("Реферальная программа пока закрыта.", show_alert=True)
         actions = Actions()
 
         async def maintenance():
@@ -275,6 +279,8 @@ async def main():
                             tickets.prune()
                         if live_orders:
                             live_orders.prune()
+                        if referral_store:
+                            referral_store.prune()
                     except (StorageError, sqlite3.Error):
                         logger.warning("Не удалось очистить просроченные записи.")
                 tick += 1
@@ -379,7 +385,8 @@ async def main():
                              "не удаляются автоматически: нужны для выдачи доступа, возвратов и обязательного учёта. "
                              "По вопросам срока хранения обращайтесь в поддержку." if live_orders else "")
             ref_data = ("\nРеферальная запись: есть. Содержит идентификаторы привязки и приглашения; "
-                        "удаляется по запросу, но сведения в уже оформленных заказах сохраняются."
+                        "хранится до 180 дней с последней реферальной активности или до удаления. "
+                        "Сведения в уже оформленных заказах сохраняются."
                         if referral_store and referral_store.has_user(owner) else "")
             return ("<b>Мои данные</b>\n\n" + status + test + support + purchase_data + ref_data + "\n\nНезавершённый вход — до 10 минут в памяти. "
                     "Профиль — только в памяти; OAuth-токены не сохраняются. "
