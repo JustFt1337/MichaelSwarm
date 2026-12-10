@@ -2,10 +2,12 @@
 from html import escape
 
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
 
 from privacy import PRIVACY_URL, SUPPORT, TERMS_URL
 from stars import PRICE
+from roblox_profile import avatar_url
 from ui_v2 import media_panel, profile_widget, retire_panel, rich_html, simple_profile_widget, try_profile_widget, try_rich
 
 
@@ -28,7 +30,7 @@ def link(text, url):
 def screen(name, *, linked=None, test_checkout=False, profile=None,
            privacy=PRIVACY_URL, terms=TERMS_URL, support_enabled=False, is_admin=False):
     if name == "welcome":
-        return ("🌟 <b>Добро пожаловать в Michael Swarm!</b>\n\n"
+        return ("🌟 <b>Добро пожаловать в официального бота Michael Swarm!</b>\n\n"
                 "Это официальный бот игрового проекта. Привяжите аккаунт Roblox, "
                 "чтобы пользоваться персональными возможностями, или познакомьтесь с меню.",
                 keyboard([button("Привязать Roblox", "link", "primary")],
@@ -117,14 +119,14 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
             [button("👤 Профиль", "profile"), button("💬 Помощь", "help")]]
     if support_enabled and is_admin:
         rows.append([InlineKeyboardButton(text="🛡 Админ-панель", callback_data="sup:alist:open:0")])
-    return ("🌟 <b>Добро пожаловать в официальный бот Michael Swarm!</b>\n\n"
+    return ("🌟 <b>Добро пожаловать в официального бота Michael Swarm!</b>\n\n"
             "Управляйте аккаунтом, открывайте игровые возможности и следите за прогрессом.\n\n"
             "🐝 Чем бы вы хотели заняться?", keyboard(*rows))
 
 
-async def show_screen(message, name, *, edit=False, avatar_data=None, **kwargs):
+async def show_screen(message, name, *, edit=False, avatar_data=None, widgets_enabled=False, **kwargs):
     text, markup = screen(name, **kwargs)
-    if name == "profile" and kwargs.get("linked"):
+    if widgets_enabled and name == "profile" and kwargs.get("linked"):
         profile = kwargs.get("profile")
         html = profile_widget(profile, avatar_data)
         # Caption provides a compact text identity on clients without widgets.
@@ -134,15 +136,26 @@ async def show_screen(message, name, *, edit=False, avatar_data=None, **kwargs):
         if await try_profile_widget(message, html, caption, markup, edit=edit,
                                     retry_html=simple_profile_widget(profile, avatar_data)):
             return
+    if name == "profile" and kwargs.get("linked"):
+        avatar = avatar_url(getattr(kwargs.get("profile"), "avatar", None))
+        if avatar:
+            # Native small link preview is only a hint; clients may omit it.
+            preview = LinkPreviewOptions(url=avatar, prefer_small_media=True, show_above_text=True)
+            try:
+                await show_panel(message, text, markup, edit=edit, preview=preview)
+                return
+            except TelegramBadRequest as exc:
+                if "message is not modified" in str(exc).lower():
+                    return
     if await try_rich(message, rich_html(name, text), markup, edit=edit):
         return
     await show_panel(message, text, markup, edit=edit)
 
 
-async def show_panel(message, text, markup, *, edit=False, photo=None):
+async def show_panel(message, text, markup, *, edit=False, photo=None, preview=None):
     """Ordinary HTML is retained for consent, security prompts and automatic fallback."""
     options = dict(reply_markup=markup, parse_mode=ParseMode.HTML,
-                   link_preview_options=LinkPreviewOptions(is_disabled=True))
+                   link_preview_options=preview or LinkPreviewOptions(is_disabled=True))
     if edit and not media_panel(message):
         await message.edit_text(text, **options)
     else:
