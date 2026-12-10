@@ -510,6 +510,11 @@ async def main():
                 await message.answer("Не удалось сверить тестовый платёж. Не выставляй новый счёт, обратись в помощь.",
                                      reply_markup=keyboard([button("💬 Помощь", "help")], [back()]))
 
+        @dp.message(F.refunded_payment)
+        async def refunded_payment(message: Message):
+            if payments:
+                await payments.refunded(message)
+
         @dp.message(Command("id"))
         async def show_id(message: Message):
             if message.from_user:
