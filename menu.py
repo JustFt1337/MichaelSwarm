@@ -2,11 +2,11 @@
 from html import escape
 
 from aiogram.enums import ParseMode
-from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto, LinkPreviewOptions
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions
 
 from privacy import PRIVACY_URL, SUPPORT, TERMS_URL
 from stars import PRICE
+from ui_v2 import media_panel, profile_widget, retire_panel, rich_html, try_profile_widget, try_rich
 
 
 def button(text, action, style=None):
@@ -35,8 +35,9 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
                          [button("Перейти в меню", "home")]))
     if name == "shop":
         return ("🛒 <b>Магазин Michael Swarm</b>\n\n"
+                "Выберите интересующий вас товар.\n\n"
                 "🎟 <b>Пропуск в Michael Swarm</b>\n"
-                "Доступ к закрытой игре в Roblox.\n\n"
+                "Доступ к закрытой игре в Roblox.\nРазовая покупка.\n\n"
                 + ("Доступен только тестовый платёж." if test_checkout else "Продажи пока закрыты."),
                 keyboard([button("Пропуск в игру", "pass", "primary")],
                          [button("Мои покупки", "purchases")], [back()]))
@@ -75,8 +76,8 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
         caption = ["👤 <b>Мой профиль</b>", ""]
         if display and display != username:
             caption.append(f"<b>{escape(display)}</b>")
-        caption.extend([handle, "", "✓ Аккаунт Roblox привязан"])
-        return "\n".join(caption), keyboard(*footer)
+        caption.extend([handle, "", "✓ Аккаунт Roblox привязан", "", "Пропуск в игру: продажи закрыты."])
+        return "\n".join(caption), keyboard([InlineKeyboardButton(text="Открыть профиль Roblox", url=profile_url)], *footer)
     if name == "settings":
         rows = []
         if linked:
@@ -100,7 +101,8 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
                 keyboard([back("Помощь", "help")]))
     if name == "help":
         return ("💬 <b>Помощь</b>\n\nВозникли вопросы? Мы постараемся вам помочь.\n\n"
-                f"Пока система обращений в разработке. Связаться с поддержкой: {escape(SUPPORT)}",
+                f"Пока система обращений в разработке. Связаться с поддержкой: {escape(SUPPORT)}\n\n"
+                "Если новый интерфейс не отображается, отправьте /classic. Вернуть его можно через /modern.",
                 keyboard([button("Частые вопросы", "faq")],
                          [button("Правовые документы", "documents")], [back()]))
     return ("🌟 <b>Добро пожаловать в официальный бот Michael Swarm!</b>\n\n"
@@ -111,42 +113,29 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
                      [button("👤 Профиль", "profile"), button("💬 Помощь", "help")]))
 
 
-async def show_screen(message, name, *, edit=False, **kwargs):
+async def show_screen(message, name, *, edit=False, modern=True, avatar_data=None, **kwargs):
     text, markup = screen(name, **kwargs)
-    profile = kwargs.get("profile") if name == "profile" else None
-    await show_panel(message, text, markup, edit=edit, photo=profile.avatar if profile else None)
+    if modern and name == "profile" and kwargs.get("linked"):
+        profile = kwargs.get("profile")
+        html = profile_widget(profile, avatar_data)
+        # Caption provides a compact text identity on clients without widgets.
+        username = getattr(profile, "username", None)
+        caption = (f"Roblox: @{escape(username)} · аккаунт привязан"
+                   if username else "Аккаунт Roblox привязан")
+        if await try_profile_widget(message, html, caption, markup, edit=edit):
+            return
+    if modern and await try_rich(message, rich_html(name, text), markup, edit=edit):
+        return
+    await show_panel(message, text, markup, edit=edit)
 
 
 async def show_panel(message, text, markup, *, edit=False, photo=None):
-    options = dict(reply_markup=markup, parse_mode=ParseMode.HTML)
-    if photo and edit and message.photo:
-        try:
-            await message.edit_media(InputMediaPhoto(media=photo, caption=text, parse_mode=ParseMode.HTML),
-                                     reply_markup=markup)
-            return
-        except TelegramBadRequest as exc:
-            if "message is not modified" in str(exc).lower():
-                return
-            photo = None
-    if photo:
-        try:
-            await message.answer_photo(photo, caption=text, **options)
-        except TelegramBadRequest:
-            photo = None
-        else:
-            if edit:
-                try:
-                    await message.delete()
-                except TelegramBadRequest:
-                    pass
-            return
-    options["link_preview_options"] = LinkPreviewOptions(is_disabled=True)
-    if edit and not message.photo:
+    """Ordinary HTML is retained for consent, security prompts and classic mode."""
+    options = dict(reply_markup=markup, parse_mode=ParseMode.HTML,
+                   link_preview_options=LinkPreviewOptions(is_disabled=True))
+    if edit and not media_panel(message):
         await message.edit_text(text, **options)
     else:
         await message.answer(text, **options)
         if edit:
-            try:
-                await message.delete()
-            except TelegramBadRequest:
-                pass
+            await retire_panel(message)
