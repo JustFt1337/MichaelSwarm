@@ -17,7 +17,7 @@ Telegram-бот [@MichaelSwarm_game](https://t.me/MichaelSwarm_game) для пр
 | `ROBLOX_OAUTH_CLIENT_ID`, `ROBLOX_OAUTH_CLIENT_SECRET` | Данные одного OAuth-приложения из Creator Dashboard |
 | `ROBLOX_OAUTH_REDIRECT_URI` | `https://bot-1796837961-2221-justft.bothost.tech/roblox/callback` |
 | `PORT` | Внутренний HTTP-порт домена, по умолчанию `8080` |
-| **`DATA_ENCRYPTION_KEY`** | Обязателен при OAuth или `STARS_MODE=test`. Сгенерируй один раз, сохрани отдельно от БД; для песочницы используй другой ключ |
+| **`DATA_ENCRYPTION_KEY`** | Обязателен при OAuth, `STARS_MODE=test` или включённой системе обращений. Сгенерируй один раз, сохрани отдельно от БД; для песочницы используй другой ключ |
 | **`PRIVACY_URL`, `TERMS_URL`** | Публичные HTTPS URL документов, по умолчанию публичные страницы Markdown на GitHub из `.env.example`; без редиректа, query и fragment |
 | **`PROFILE_CACHE_SECONDS`** | `300` по умолчанию, допустимо `15–900` |
 | **`APP_LOG_LEVEL`** | `WARNING` по умолчанию, также `ERROR` или `OFF` |
