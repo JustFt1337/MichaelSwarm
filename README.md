@@ -22,8 +22,8 @@ Telegram-бот [@MichaelSwarm_game](https://t.me/MichaelSwarm_game) для пр
 | **`PROFILE_CACHE_SECONDS`** | `300` по умолчанию, допустимо `15–900` |
 | **`APP_LOG_LEVEL`** | `WARNING` по умолчанию, также `ERROR` или `OFF` |
 | `SUPPORT_TICKETS_ENABLED` | `0` по умолчанию, `1` для включения поддержки после проверки [инструкции](docs/support.md) |
-| `STARS_MODE` | `off` по умолчанию; `test` в отдельной песочнице; `live` только после выполнения условий в [docs/payments.md](docs/payments.md) |
-| `PASS_PRICE_STARS` | Целая цена 1–10000 Stars; обязательна при `live` |
+| `STARS_MODE` | `off` по умолчанию; `test` в отдельной песочнице; `on` только после выполнения условий (прежнее `live` также принимается) в [docs/payments.md](docs/payments.md) |
+| `PASS_PRICE_STARS` | Целая цена 1–10000 Stars; обязательна при `on` |
 | `PASS_SALES_APPROVED` | `0` по умолчанию; `1` только после подтверждения допустимости и публикации документов |
 
 4. На Bothost направь публичный HTTPS-домен на `PORT`. В Creator Dashboard открой приложение именно с указанным Client ID, укажи этот Redirect URL посимвольно и выбери **только** `openid`, `profile`. Для `Redirect URI is invalid` сверь приложение, домен, `/roblox/callback`, отсутствие слэша в конце и перезапусти бота, чтобы обновить кнопку входа. Все три OAuth-переменные либо заданы, либо отсутствуют; без них `/approve` продолжает работать, но привязка недоступна.
