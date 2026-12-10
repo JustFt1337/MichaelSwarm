@@ -1,0 +1,170 @@
+"""Persistent Stars pass orders; never interpret checkout approval as payment."""
+import secrets
+import time
+
+from storage import EncryptedDB, StorageError
+
+CURRENCY = "XTR"
+INVOICE_TTL = 900
+SCHEMA = """CREATE TABLE records (
+    id TEXT PRIMARY KEY NOT NULL, owner BLOB NOT NULL, subject BLOB NOT NULL,
+    charge BLOB UNIQUE, state TEXT NOT NULL, updated REAL NOT NULL, data BLOB NOT NULL)"""
+STATES = {"invoice", "authorized", "paid", "delivering", "awaiting_request",
+          "review", "granted", "refunding", "refund_review", "refunded", "cancelled"}
+
+
+class OrderError(Exception):
+    pass
+
+
+class PassOrders(EncryptedDB):
+    def __init__(self, path, *, key, clock=time.time):
+        super().__init__(path, key, "stars_live_v1", "live_orders", SCHEMA)
+        self.clock = clock
+        with self.connect(write=True) as db:
+            db.execute("CREATE INDEX IF NOT EXISTS pass_owner ON records(owner)")
+            db.execute("CREATE INDEX IF NOT EXISTS pass_subject ON records(subject)")
+            db.execute("CREATE INDEX IF NOT EXISTS pass_state ON records(state,updated)")
+
+    def _index(self, name, value):
+        return self.crypto.index(name, value)
+
+    def _columns(self, item):
+        return (item["id"], self._index("owner", item["owner"]),
+                self._index("subject", item["roblox"]),
+                self._index("charge", item["charge"]) if item["charge"] else None,
+                item["state"], float(item["updated"]))
+
+    @staticmethod
+    def _aad(cols):
+        oid, owner, subject, charge, state, updated = cols
+        return (oid.encode("ascii") + owner + subject + (charge or b"\0" * 32)
+                + state.encode("ascii") + b"\0" + repr(updated).encode("ascii"))
+
+    def _read(self, row):
+        item = self.crypto.open(row[6], self._aad(row[:6]))
+        if self._columns(item) != row[:6] or item["state"] not in STATES:
+            raise StorageError("Нарушена целостность заказа.")
+        return item
+
+    def _save(self, db, item, *, new=False):
+        item["updated"] = float(self.clock())
+        cols = self._columns(item)
+        data = self.crypto.seal(item, self._aad(cols))
+        if new:
+            db.execute("INSERT INTO records VALUES (?,?,?,?,?,?,?)", (*cols, data))
+        else:
+            db.execute("UPDATE records SET owner=?,subject=?,charge=?,state=?,updated=?,data=? WHERE id=?",
+                       (*cols[1:], data, cols[0]))
+
+    def _get(self, db, oid):
+        row = db.execute("SELECT * FROM records WHERE id=?", (oid,)).fetchone()
+        return self._read(row) if row else None
+
+    def get(self, oid, owner=None):
+        with self.connect() as db:
+            item = self._get(db, oid)
+            return item if item and (owner is None or item["owner"] == str(owner)) else None
+
+    def list(self, owner=None, offset=0):
+        with self.connect() as db:
+            sql = "SELECT * FROM records WHERE state NOT IN ('invoice','cancelled')"
+            args = []
+            if owner is not None:
+                sql += " AND owner=?"
+                args.append(self._index("owner", owner))
+            rows = db.execute(sql + " ORDER BY updated DESC,id LIMIT 9 OFFSET ?",
+                              (*args, max(0, min(offset, 100000)))).fetchall()
+            return [self._read(row) for row in rows[:8]], len(rows) > 8
+
+    def create(self, owner, roblox, amount):
+        if not isinstance(amount, int) or not 1 <= amount <= 10000:
+            raise OrderError("Некорректная цена.")
+        now = self.clock()
+        with self.connect(write=True) as db:
+            rows = db.execute("SELECT * FROM records WHERE (owner=? OR subject=?) "
+                              "AND state NOT IN ('cancelled','refunded')",
+                              (self._index("owner", owner), self._index("subject", roblox))).fetchall()
+            for row in rows:
+                old = self._read(row)
+                if old["state"] == "invoice" and old["expires"] <= now:
+                    db.execute("DELETE FROM records WHERE id=?", (old["id"],))
+                else:
+                    raise OrderError("Уже есть активный счёт или покупка. Откройте «Мои покупки» или обратитесь в поддержку.")
+            oid = secrets.token_hex(12)
+            self._save(db, {"id": oid, "owner": str(owner), "roblox": str(roblox),
+                            "amount": amount, "currency": CURRENCY, "expires": now + INVOICE_TTL,
+                            "checkout": None, "charge": None, "state": "invoice",
+                            "created": now}, new=True)
+            return oid
+
+    def authorize(self, oid, owner, roblox, currency, amount, query_id):
+        with self.connect(write=True) as db:
+            item = self._get(db, oid)
+            if (not item or item["owner"] != str(owner) or item["roblox"] != str(roblox)
+                    or item["currency"] != currency or item["amount"] != amount
+                    or item["expires"] <= self.clock()):
+                return False
+            if item["state"] == "authorized":
+                return item["checkout"] == query_id
+            if item["state"] != "invoice":
+                return False
+            item.update(state="authorized", checkout=query_id)
+            self._save(db, item)
+            return True
+
+    def record(self, oid, owner, currency, amount, charge):
+        """Accept late successful payments; retain confirmed charge independently of price changes."""
+        if not charge:
+            return "invalid"
+        with self.connect(write=True) as db:
+            item = self._get(db, oid)
+            if (not item or item["owner"] != str(owner) or item["currency"] != currency
+                    or item["amount"] != amount):
+                return "invalid"
+            if item["charge"]:
+                return "duplicate" if item["charge"] == charge else "invalid"
+            if item["state"] != "authorized":
+                return "invalid"
+            if db.execute("SELECT 1 FROM records WHERE charge=?",
+                          (self._index("charge", charge),)).fetchone():
+                return "invalid"
+            item.update(state="paid", charge=charge)
+            self._save(db, item)
+            return "paid"
+
+    def transition(self, oid, expected, state):
+        if state not in STATES:
+            raise ValueError("Invalid state")
+        with self.connect(write=True) as db:
+            item = self._get(db, oid)
+            if not item or item["state"] not in expected:
+                return None
+            item["state"] = state
+            self._save(db, item)
+            return item
+
+    def recover_interrupted(self):
+        with self.connect(write=True) as db:
+            for row in db.execute("SELECT * FROM records WHERE state IN ('delivering','refunding')").fetchall():
+                item = self._read(row)
+                item["state"] = "review" if item["state"] == "delivering" else "refund_review"
+                self._save(db, item)
+
+    def prune(self):
+        # Never expire an approved checkout or a charge that may still need reconciliation.
+        with self.connect(write=True) as db:
+            for row in db.execute("SELECT * FROM records WHERE state='invoice'").fetchall():
+                item = self._read(row)
+                if item["expires"] <= self.clock():
+                    db.execute("DELETE FROM records WHERE id=?", (item["id"],))
+
+    def delete_unpaid(self, owner):
+        with self.connect(write=True) as db:
+            db.execute("DELETE FROM records WHERE owner=? AND state='invoice'",
+                       (self._index("owner", owner),))
+
+    def count_user(self, owner):
+        with self.connect() as db:
+            return db.execute("SELECT count(*) FROM records WHERE owner=? AND state!='invoice'",
+                              (self._index("owner", owner),)).fetchone()[0]
