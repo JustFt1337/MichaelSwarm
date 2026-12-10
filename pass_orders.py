@@ -128,13 +128,32 @@ class PassOrders(EncryptedDB):
         with self.connect() as db:
             return len(self._qualifying(db, owner, subject))
 
-    def _check_new(self, db, owner, roblox):
+    def _can_reward(self, db, owner, roblox):
+        if len(self._qualifying(db, owner, roblox)) < 2:
+            return False
+        for row in db.execute("SELECT * FROM records WHERE owner=? OR subject=?",
+                              (self._index("owner", owner), self._index("subject", roblox))):
+            item = self._read(row)
+            if item["state"] == "cancelled":
+                continue
+            if item["state"] == "invoice" and (item["expires"] <= self.clock() or
+                    (item["owner"], item["roblox"]) == (str(owner), str(roblox))):
+                continue
+            return False
+        return True
+
+    def reward_available(self, owner, roblox):
+        with self.connect() as db:
+            return self._can_reward(db, owner, roblox)
+
+    def _check_new(self, db, owner, roblox, *, replace_invoice=False):
         rows = db.execute("SELECT * FROM records WHERE (owner=? OR subject=?) "
                           "AND state NOT IN ('cancelled','refunded')",
                           (self._index("owner", owner), self._index("subject", roblox))).fetchall()
         for row in rows:
             old = self._read(row)
-            if old["state"] == "invoice" and old["expires"] <= self.clock():
+            if old["state"] == "invoice" and (old["expires"] <= self.clock() or
+                    (replace_invoice and (old["owner"], old["roblox"]) == (str(owner), str(roblox)))):
                 db.execute("DELETE FROM records WHERE id=?", (old["id"],))
             else:
                 raise OrderError("Уже есть активный счёт или покупка. Откройте «Мои покупки» или обратитесь в поддержку.")
@@ -142,12 +161,9 @@ class PassOrders(EncryptedDB):
     def create_reward(self, owner, roblox):
         with self.connect(write=True) as db:
             # One reward per Telegram OR Roblox identity; no fake charge or paid receipt.
-            if len(self._qualifying(db, owner, roblox)) < 2:
-                raise OrderError("Нужно две подтверждённые покупки приглашённых игроков.")
-            self._check_new(db, owner, roblox)
-            if db.execute("SELECT 1 FROM records WHERE (owner=? OR subject=?) AND state='refunded'",
-                          (self._index("owner", owner), self._index("subject", roblox))).fetchone():
-                raise OrderError("Предыдущий возврат требует проверки администратора.")
+            if not self._can_reward(db, owner, roblox):
+                raise OrderError("Награда недоступна: нужны две подтверждённые покупки и отсутствие другого заказа. При спорной оплате обратитесь в поддержку.")
+            self._check_new(db, owner, roblox, replace_invoice=True)
             oid = secrets.token_hex(12)
             self._save(db, {"id": oid, "owner": str(owner), "roblox": str(roblox),
                             "amount": 0, "currency": None, "expires": None,
@@ -171,11 +187,13 @@ class PassOrders(EncryptedDB):
             self._save(db, item)
             return item
 
-    def create(self, owner, roblox, amount, *, referrer=None):
+    def create(self, owner, roblox, amount, *, referrer=None, prefer_reward=False):
         if not isinstance(amount, int) or not 1 <= amount <= 10000:
             raise OrderError("Некорректная цена.")
         now = self.clock()
         with self.connect(write=True) as db:
+            if prefer_reward and self._can_reward(db, owner, roblox):
+                raise OrderError("Бесплатная проходка уже доступна в разделе «Пригласи друзей».")
             self._check_new(db, owner, roblox)
             if referrer is not None:
                 if (len(referrer) != 2 or str(referrer[0]) == str(owner)
@@ -189,7 +207,7 @@ class PassOrders(EncryptedDB):
                             "created": now, "kind": "purchase", "referrer": referrer}, new=True)
             return oid
 
-    def authorize(self, oid, owner, roblox, currency, amount, query_id):
+    def authorize(self, oid, owner, roblox, currency, amount, query_id, *, prefer_reward=False):
         with self.connect(write=True) as db:
             item = self._get(db, oid)
             if (not item or item["owner"] != str(owner) or item["roblox"] != str(roblox)
@@ -199,6 +217,8 @@ class PassOrders(EncryptedDB):
             if item["state"] == "authorized":
                 return item["checkout"] == query_id
             if item["state"] != "invoice":
+                return False
+            if prefer_reward and self._can_reward(db, owner, roblox):
                 return False
             item.update(state="authorized", checkout=query_id)
             self._save(db, item)
