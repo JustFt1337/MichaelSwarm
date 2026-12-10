@@ -24,11 +24,12 @@ def access_rows():
 
 
 class PassAccess:
-    def __init__(self, links, roblox, orders, *, chat_id=None):
+    def __init__(self, links, roblox, orders, *, chat_id=None, lock=None):
         self.links, self.roblox, self.orders = links, roblox, orders
         self.configured_chat_id = chat_id
         self.chat_id = None
         self.limit = asyncio.Semaphore(8)
+        self.lock = lock if lock is not None else asyncio.Lock()
 
     async def membership(self, owner, subject):
         """True, False, or None on uncertainty. Never treat a failed lookup as absence."""
@@ -79,13 +80,15 @@ class PassAccess:
             subject = self.links.linked_roblox(owner)
             if not subject or await self.membership(owner, subject) is not True:
                 return
-            # Existing group members are eligible, but known refunded purchases need review.
-            if self.orders and self.orders.chat_blocked(subject):
-                return
-            if self.links.linked_roblox(owner) != subject:
-                return
-            await bot.approve_chat_join_request(chat_id=self.chat_id, user_id=owner)
-        except (TelegramAPIError, StorageError, sqlite3.Error):
+            # Serialize the final eligibility check with local payment/refund actions.
+            async with asyncio.timeout(5):
+                async with self.lock:
+                    if self.orders and self.orders.chat_blocked(subject):
+                        return
+                    if self.links.linked_roblox(owner) != subject:
+                        return
+                    await bot.approve_chat_join_request(chat_id=self.chat_id, user_id=owner)
+        except (TelegramAPIError, StorageError, sqlite3.Error, TimeoutError):
             logger.warning("Private chat request could not be approved; left pending.")
 
     def register(self, dp):
