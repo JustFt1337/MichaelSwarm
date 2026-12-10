@@ -108,12 +108,13 @@ class PassPayments:
             rows.append([pb("Выдать доступ" if admin else "Получить доступ",
                             f"{'admindeliver' if admin else 'deliver'}:{oid}", "primary")])
         if admin:
-            if state in {"paid", "awaiting_request", "review"}:
+            if state in {"paid", "awaiting_request"}:
                 rows.append([pb("Возврат Stars", f"refund:{oid}", "danger")])
-            if state == "review":
+            if state in {"review", "awaiting_request"}:
                 text += "\n\nПроверь членство в Roblox вручную. Не повторяй выдачу вслепую."
                 rows.append([pb("Доступ подтверждён", f"resolve_granted:{oid}")])
-                rows.append([pb("Доступ не выдан", f"resolve_ungranted:{oid}")])
+                if state == "review":
+                    rows.append([pb("Доступ не выдан", f"resolve_ungranted:{oid}")])
             if state == "authorized":
                 text += "\n\nСверь транзакции Telegram: счёт мог быть оплачен с задержкой."
             if state == "refund_review":
@@ -233,20 +234,20 @@ class PassPayments:
         if result == "paid":
             await self.notify(message.bot, self.admin_id, f"Оплачен заказ #{oid[:8]}",
                               [[pb("Открыть заказ", f"adminview:{oid}")]])
-            await message.answer("✅ Платёж сохранён. Не оплачивайте повторно.",
-                                 reply_markup=keyboard([pb("Открыть заказ", f"view:{oid}")]))
+            await self.notify(message.bot, owner, "✅ Платёж сохранён. Не оплачивайте повторно.",
+                              [[pb("Открыть заказ", f"view:{oid}")]])
             await self.deliver(message.bot, oid)
         elif result == "invalid":
             # Never grant on an unmatched receipt. Telegram transaction history is the
             # authoritative reconciliation source if storage was unavailable.
-            await message.answer("Платёж получен, но не удалось сверить заказ. Не оплачивайте повторно. Обратитесь в поддержку /paysupport.")
+            await self.notify(message.bot, owner, "Платёж получен, но не удалось сверить заказ. Не оплачивайте повторно. Обратитесь в поддержку /paysupport.", [[button("Поддержка", "help")]])
             await self.notify(message.bot, self.admin_id,
                               "Несопоставленный платёж Stars. Сверь историю транзакций Telegram; доступ не выдан.",
                               [[pb("Заказы", "adminlist:0")]])
 
     async def refund(self, bot, oid):
         async with self.lock:
-            item = self.store.transition(oid, {"paid", "awaiting_request", "review"}, "refunding")
+            item = self.store.transition(oid, {"paid", "awaiting_request"}, "refunding")
             if not item:
                 return
             try:
@@ -259,6 +260,23 @@ class PassPayments:
             self.store.transition(oid, {"refunding"}, state)
         await self.notify(bot, item["owner"], f"Заказ #{oid[:8]} · {LABELS[state]}",
                           [[pb("Открыть заказ", f"view:{oid}")]])
+
+    async def refunded(self, message):
+        payment = message.refunded_payment
+        oid = self.order_id(payment.invoice_payload)
+        if not oid:
+            return
+        try:
+            async with self.lock:
+                previous = self.store.record_refund(oid, message.chat.id, payment.currency,
+                                                    payment.total_amount, payment.telegram_payment_charge_id)
+        except (StorageError, sqlite3.Error):
+            logger.warning("Refund event could not be reconciled.")
+            previous = None
+        if previous:
+            await self.notify(message.bot, self.admin_id,
+                              f"Возврат по заказу #{oid[:8]}. Проверь доступ Roblox вручную.",
+                              [[pb("Открыть заказ", f"adminview:{oid}")]])
 
     def register(self, dp):
         @dp.message(Command("orders"))
@@ -299,7 +317,7 @@ class PassPayments:
                     elif action in {"deliver", "admindeliver"}:
                         await self.deliver(message.bot, oid)
                         await self.detail(message, owner, oid, admin=admin, edit=True)
-                    elif action == "refund" and item["state"] in {"paid", "awaiting_request", "review"}:
+                    elif action == "refund" and item["state"] in {"paid", "awaiting_request"}:
                         await self.display(message, "Возврат всей суммы Stars. Сначала вручную проверь, что доступ не выдан "
                                            "или отозван. Возврат необратим.",
                                            [[pb("Подтверждаю возврат", f"confirm_refund:{oid}", "danger")],
@@ -309,7 +327,8 @@ class PassPayments:
                         await self.detail(message, owner, oid, admin=True, edit=True)
                     elif action in {"resolve_granted", "resolve_ungranted"}:
                         state = "granted" if action == "resolve_granted" else "awaiting_request"
-                        self.store.transition(oid, {"review"}, state)
+                        expected = {"review", "awaiting_request"} if state == "granted" else {"review"}
+                        self.store.transition(oid, expected, state)
                         await self.detail(message, owner, oid, admin=True, edit=True)
             except (StorageError, sqlite3.Error):
                 await message.answer("Не удалось обработать заказ. Не оплачивайте повторно; обратитесь в поддержку.")
