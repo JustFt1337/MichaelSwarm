@@ -110,8 +110,8 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
         description = ("Создайте обращение, чтобы связаться с поддержкой и получить ответ прямо здесь."
                        if support_enabled else "Пока система обращений в разработке. Связаться с поддержкой можно через контакт ниже.")
         return ("💬 <b>Помощь</b>\n\nВозникли вопросы? Мы постараемся вам помочь.\n\n" + description,
-                keyboard(*rows, [button("Частые вопросы", "faq")],
-                         [button("Правовые документы", "documents")], [back()]))
+                keyboard(*rows, [button("Частые вопросы", "faq"),
+                                 button("Правовые документы", "documents")], [back()]))
     rows = [[button("🛒 Магазин", "shop", "primary")],
             [button("📊 Статистика", "stats")],
             [button("👤 Профиль", "profile"), button("💬 Помощь", "help")]]
