@@ -25,6 +25,10 @@ class PassOrders(EncryptedDB):
             db.execute("CREATE INDEX IF NOT EXISTS pass_owner ON records(owner)")
             db.execute("CREATE INDEX IF NOT EXISTS pass_subject ON records(subject)")
             db.execute("CREATE INDEX IF NOT EXISTS pass_state ON records(state,updated)")
+            # Existing encrypted orders are unchanged; old orders have no referrer.
+            if "referrer" not in {row[1] for row in db.execute("PRAGMA table_info(records)")}:
+                db.execute("ALTER TABLE records ADD COLUMN referrer BLOB")
+            db.execute("CREATE INDEX IF NOT EXISTS pass_referrer ON records(referrer,state)")
 
     def _index(self, name, value):
         return self.crypto.index(name, value)
@@ -41,9 +45,13 @@ class PassOrders(EncryptedDB):
         return (oid.encode("ascii") + owner + subject + (charge or b"\0" * 32)
                 + state.encode("ascii") + b"\0" + repr(updated).encode("ascii"))
 
+    def _ref_index(self, item):
+        target = item.get("referrer")
+        return self._index("referrer_pair", f"{target[0]}:{target[1]}") if target else None
+
     def _read(self, row):
         item = self.crypto.open(row[6], self._aad(row[:6]))
-        if self._columns(item) != row[:6] or item["state"] not in STATES:
+        if self._columns(item) != row[:6] or item["state"] not in STATES or self._ref_index(item) != row[7]:
             raise StorageError("Нарушена целостность заказа.")
         return item
 
@@ -52,10 +60,11 @@ class PassOrders(EncryptedDB):
         cols = self._columns(item)
         data = self.crypto.seal(item, self._aad(cols))
         if new:
-            db.execute("INSERT INTO records VALUES (?,?,?,?,?,?,?)", (*cols, data))
+            db.execute("INSERT INTO records (id,owner,subject,charge,state,updated,data,referrer) VALUES (?,?,?,?,?,?,?,?)",
+                       (*cols, data, self._ref_index(item)))
         else:
-            db.execute("UPDATE records SET owner=?,subject=?,charge=?,state=?,updated=?,data=? WHERE id=?",
-                       (*cols[1:], data, cols[0]))
+            db.execute("UPDATE records SET owner=?,subject=?,charge=?,state=?,updated=?,data=?,referrer=? WHERE id=?",
+                       (*cols[1:], data, self._ref_index(item), cols[0]))
 
     def _get(self, db, oid):
         row = db.execute("SELECT * FROM records WHERE id=?", (oid,)).fetchone()
@@ -80,12 +89,13 @@ class PassOrders(EncryptedDB):
     def chat_blocked(self, roblox):
         """A refunded or disputed refund requires manual access reconciliation."""
         with self.connect() as db:
-            rows = db.execute("SELECT * FROM records WHERE subject=? AND charge IS NOT NULL "
+            rows = db.execute("SELECT * FROM records WHERE subject=? AND (charge IS NOT NULL OR state='granted') "
                               "ORDER BY updated DESC,id", (self._index("subject", roblox),)).fetchall()
             for row in rows:
                 item = self._read(row)
                 if item["state"] == "granted":
-                    return False
+                    return (item.get("kind") == "reward" and
+                            len(self._qualifying(db, item["owner"], item["roblox"])) < 2)
                 if item["state"] in {"refunding", "refund_review", "refunded"}:
                     return True
             return False
@@ -102,7 +112,8 @@ class PassOrders(EncryptedDB):
     def _qualifying(self, db, owner, subject):
         target = [str(owner), str(subject)]
         owners, subjects, evidence = set(), set(), []
-        for row in db.execute("SELECT * FROM records WHERE state='granted' AND charge IS NOT NULL"):
+        for row in db.execute("SELECT * FROM records WHERE referrer=? AND state='granted' AND charge IS NOT NULL",
+                              (self._index("referrer_pair", f"{target[0]}:{target[1]}"),)):
             item = self._read(row)
             if (item.get("referrer") != target or item.get("kind", "purchase") != "purchase"
                     or item["amount"] < 1 or item["owner"] == target[0] or item["roblox"] == target[1]
@@ -134,6 +145,9 @@ class PassOrders(EncryptedDB):
             if len(self._qualifying(db, owner, roblox)) < 2:
                 raise OrderError("Нужно две подтверждённые покупки приглашённых игроков.")
             self._check_new(db, owner, roblox)
+            if db.execute("SELECT 1 FROM records WHERE (owner=? OR subject=?) AND state='refunded'",
+                          (self._index("owner", owner), self._index("subject", roblox))).fetchone():
+                raise OrderError("Предыдущий возврат требует проверки администратора.")
             oid = secrets.token_hex(12)
             self._save(db, {"id": oid, "owner": str(owner), "roblox": str(roblox),
                             "amount": 0, "currency": None, "expires": None,
