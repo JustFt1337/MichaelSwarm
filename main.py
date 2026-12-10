@@ -222,7 +222,7 @@ async def main():
         if chat_id_raw and not re.fullmatch(r"-[0-9]+", chat_id_raw):
             raise SystemExit("PRIVATE_CHAT_ID: отрицательный числовой ID Telegram-чата.")
         access = PassAccess(links, roblox, live_orders,
-                            chat_id=int(chat_id_raw) if chat_id_raw else None)
+                            chat_id=int(chat_id_raw) if chat_id_raw else None, lock=approve_lock)
         chat_enabled = not sandbox and chat_flag == "1" and links is not None
         if chat_enabled:
             access.register(dp)
