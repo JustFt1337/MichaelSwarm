@@ -77,6 +77,50 @@ def startup(message):
     print(f"[MichaelSwarm] {message}", flush=True)
 
 
+def configuration_report():
+    """Only print allowlisted variable names, never values or secrets."""
+    def present(name):
+        return bool(os.environ.get(name, "").strip())
+
+    mode = os.environ.get("STARS_MODE", "off").strip().lower()
+    sandbox = mode == "test"
+    live = mode == "live"
+    oauth_names = ("ROBLOX_OAUTH_CLIENT_ID", "ROBLOX_OAUTH_CLIENT_SECRET",
+                   "ROBLOX_OAUTH_REDIRECT_URI")
+    oauth_partial = any(present(name) for name in oauth_names)
+    support = os.environ.get("SUPPORT_TICKETS_ENABLED", "0").strip() == "1"
+    required_names = {"BOT_TOKEN", "ROBLOX_GROUP_ID"}
+    if sandbox:
+        required_names.update({"ADMIN_TELEGRAM_ID", KEY_ENV})
+    else:
+        required_names.add("ROBLOX_API_KEY")
+        if live or oauth_partial or Path("data/account_links.sqlite3").exists():
+            required_names.update(oauth_names)
+            required_names.add(KEY_ENV)
+        if support or live:
+            required_names.add("ADMIN_TELEGRAM_ID")
+            required_names.add(KEY_ENV)
+        if Path("data/support.sqlite3").exists() or Path("data/stars_live.sqlite3").exists():
+            required_names.add(KEY_ENV)
+        if live:
+            required_names.update({"PASS_PRICE_STARS", "PASS_SALES_APPROVED"})
+    known = required_names | set(oauth_names) | {
+        "ADMIN_TELEGRAM_ID", KEY_ENV, "PORT", "PRIVACY_URL", "TERMS_URL",
+        "PROFILE_CACHE_SECONDS", "APP_LOG_LEVEL", "STARS_MODE",
+        "SUPPORT_TICKETS_ENABLED", "PROFILE_WIDGETS_ENABLED",
+        "PASS_PRICE_STARS", "PASS_SALES_APPROVED", "ROBLOX_API_KEY",
+    }
+    missing = sorted(name for name in required_names if not present(name))
+    optional = sorted(name for name in known - required_names if not present(name))
+    if optional:
+        startup("Не заданы необязательные переменные (по умолчанию или функция отключена): "
+                + ", ".join(optional))
+    if missing:
+        startup("Не хватает обязательных переменных: " + ", ".join(missing))
+        raise SystemExit("Восстанови перечисленные обязательные переменные в Bothost.")
+    startup("Все обязательные переменные присутствуют; проверяю формат.")
+
+
 async def telegram_identity(bot):
     for attempt in range(3):
         try:
@@ -95,6 +139,7 @@ async def telegram_identity(bot):
 
 async def main():
     startup("Процесс запущен. Проверяю настройки и хранилище.")
+    configuration_report()
     token = required("BOT_TOKEN")
     group_id = required_id("ROBLOX_GROUP_ID")
     # Optional until the owner looks up their ID. Without it, no one can approve.
