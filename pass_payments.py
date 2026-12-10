@@ -250,7 +250,9 @@ class PassPayments:
             except FAILURES:
                 # A POST may have succeeded despite a timeout. No blind retry.
                 state = "review"
-            self.store.transition(oid, {"delivering"}, state)
+            updated = self.store.transition(oid, {"delivering"}, state)
+            if not updated:
+                return
         reward = item.get("kind") == "reward"
         text = ("✅ Оплата подтверждена. Заявка в Roblox принята." if state == "granted" else
                 "Оплата подтверждена. Не найдена заявка в группу Roblox; проверьте заявку или обратитесь в поддержку."
@@ -269,7 +271,8 @@ class PassPayments:
 
     async def notify_referrer(self, bot, item):
         target = item.get("referrer")
-        if target and item.get("kind", "purchase") == "purchase":
+        if (target and self.referrals and self.referrals.active_pair(*target)
+                and item.get("kind", "purchase") == "purchase"):
             count = self.store.referral_progress(*target)
             await self.notify(bot, target[0], f"🎁 Подтверждённые покупки по вашей ссылке: {min(count, 2)}/2.",
                               [[InlineKeyboardButton(text="Реферальная программа", callback_data="ref:home")]])
