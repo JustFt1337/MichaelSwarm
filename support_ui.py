@@ -119,13 +119,17 @@ class SupportUI:
             return
         messages = item["messages"]
         index = len(messages) - 1 if index is None else max(0, min(index, len(messages) - 1))
-        role, _, text = messages[index]
+        role, _, text = messages[index][:3]
+        attachment = messages[index][3] if len(messages[index]) > 3 else None
         sender = "Поддержка" if role == "admin" else "Пользователь" if admin else "Вы"
         state = "Закрыто" if item["closed"] else "Открыто"
         body = (f"💬 <b>Обращение #{ticket[:8]}</b>\n\nСтатус: {state}\n"
                 f"Сообщение {index + 1} из {len(messages)} · {sender}\n\n{escape(text)}")
         rows = []
         action = "aview" if admin else "view"
+        if attachment:
+            body += "\n\n📎 " + ("Изображение" if attachment["kind"] == "photo" else "Файл")
+            rows.append([sb("Открыть вложение", f"{'afile' if admin else 'file'}:{ticket}:{index}")])
         pages = []
         if index:
             pages.append(sb("‹ Предыдущее", f"{action}:{ticket}:{index - 1}"))
@@ -148,8 +152,8 @@ class SupportUI:
             await message.answer("Слишком много запросов. Попробуйте позже.")
             return
         prompt = await message.answer(
-            f"Напишите {'обращение' if kind == 'new' else 'ответ'} одним текстовым сообщением "
-            f"(до {MAX_TEXT} символов). Ответьте именно на это сообщение. /cancel — отмена.",
+            f"Отправьте {'обращение' if kind == 'new' else 'ответ'}: текст (до {MAX_TEXT} символов), "
+            "фото или файл до 20 МБ. Ответьте именно на это сообщение. /cancel — отмена.",
             reply_markup=ForceReply(),
             protect_content=True,
         )
@@ -177,7 +181,7 @@ class SupportUI:
                 return
             parts = query.data.split(":")
             kind = parts[1] if len(parts) > 1 else ""
-            admin = kind in {"alist", "aview", "areply", "aclose", "aconfirm_close"}
+            admin = kind in {"alist", "aview", "areply", "aclose", "aconfirm_close", "afile"}
             if admin and not self.admin(owner):
                 await query.answer("Доступ запрещён.", show_alert=True)
                 return
@@ -187,7 +191,7 @@ class SupportUI:
                 if kind == "new" and len(parts) == 2:
                     notice = (
                         "💬 <b>Создать обращение</b>\n\nОпишите проблему. Администратор увидит текст и "
-                        "сможет ответить через бота. Переписка хранится в зашифрованном виде до 30 дней "
+                         "сможет ответить через бота. Можно приложить фото или файл. Переписка и ссылки на вложения хранятся в зашифрованном виде до 30 дней "
                         "с последнего действия или до удаления. Не отправляйте пароли, токены, "
                         "коды входа и другие секреты.\n\n"
                         f'<a href="{escape(self.privacy, quote=True)}">Политика конфиденциальности</a>')
@@ -204,7 +208,7 @@ class SupportUI:
                                      closed=None if mode == "all" else mode == "closed",
                                      offset=min(5000, int(parts[3])), edit=True)
                 elif kind in {"view", "aview", "reply", "areply", "close", "aclose",
-                              "confirm_close", "aconfirm_close", "delete", "confirm_delete"}:
+                              "confirm_close", "aconfirm_close", "delete", "confirm_delete", "file", "afile"}:
                     if len(parts) not in {3, 4} or not TICKET_ID.fullmatch(parts[2]):
                         return
                     ticket = parts[2]
@@ -212,7 +216,21 @@ class SupportUI:
                     if not item:
                         await self.detail(message, owner, ticket, admin=admin, edit=True)
                         return
-                    if kind in {"view", "aview"}:
+                    if kind in {"file", "afile"}:
+                        if len(parts) != 4 or not parts[3].isdigit() or len(parts[3]) > 2:
+                            return
+                        index = int(parts[3])
+                        if index >= len(item["messages"]) or len(item["messages"][index]) < 4:
+                            return
+                        media = item["messages"][index][3]
+                        try:
+                            if media["kind"] == "photo":
+                                await message.answer_photo(media["file_id"], protect_content=True)
+                            elif media["kind"] == "document":
+                                await message.answer_document(media["file_id"], protect_content=True)
+                        except TelegramAPIError:
+                            await message.answer("Вложение недоступно в Telegram. Попросите отправить его снова.")
+                    elif kind in {"view", "aview"}:
                         if len(parts) == 4 and (not parts[3].isdigit() or len(parts[3]) > 2):
                             return
                         await self.detail(message, owner, ticket, admin=admin,
@@ -248,13 +266,21 @@ class SupportUI:
             if admin and not self.admin(owner):
                 return
             try:
-                if not message.text:
-                    raise TicketError("Пока принимаются только текстовые сообщения.")
+                if message.media_group_id:
+                    raise TicketError("Отправьте одно фото или один файл, не альбом.")
+                media = message.photo[-1] if message.photo else message.document
+                attachment = None
+                if media:
+                    attachment = {"kind": "photo" if message.photo else "document",
+                                  "file_id": media.file_id, "size": media.file_size}
+                elif not message.text:
+                    raise TicketError("Принимаются текст, фото и документы.")
+                text = message.text or message.caption or ""
                 if kind == "new":
-                    ticket = self.store.create(owner, message.text)
+                    ticket = self.store.create(owner, text, attachment=attachment)
                     target = self.admin_id
                 else:
-                    target = self.store.append(ticket, owner, message.text, admin=admin)
+                    target = self.store.append(ticket, owner, text, admin=admin, attachment=attachment)
                     if not admin:
                         target = self.admin_id
             except TicketError as exc:
