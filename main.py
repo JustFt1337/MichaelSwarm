@@ -390,7 +390,7 @@ async def main():
                     text = ("Данные удалены из активного хранилища бота. Переписка, системы Roblox и резервные копии не изменены."
                             if kind == "delete" else "Аккаунт отвязан. Можно привязать другой. Разрешения в Roblox не изменены.")
                     await panel(query.message, text, keyboard([back("Мой аккаунт", "profile")]), edit=True)
-            elif action in {"home", "welcome", "shop", "pass", "purchases", "stats", "stats_game",
+            elif action in {"home", "welcome", "shop", "pass", "purchases", "purchases_profile", "stats", "stats_game",
                             "stats_macro", "profile", "settings", "help", "faq", "documents", "privacy", "terms"}:
                 await render(query.message, action, telegram_id, edit=True)
 
