@@ -49,6 +49,7 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
                 "Доступ к закрытой игре в Roblox.\nРазовая покупка.\n\n"
                 + ("✅ Пропуск уже есть." if member is True else
                    "Не удалось проверить наличие доступа. Обновите профиль." if linked and access_checked and member is None else
+                   "🎁 Ваша бесплатная проходка доступна!" if reward_available else
                    price_text if live_price else
                    "Доступен только тестовый платёж." if test_checkout else "Продажи пока закрыты."),
                 keyboard([button("Пропуск в игру", "pass", "primary")],
@@ -108,6 +109,7 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
         caption.extend([handle, "✓ Аккаунт Roblox привязан", "",
                         "✅ Пропуск уже есть" if member is True else
                         "Пропуск: не удалось проверить" if access_checked and member is None else
+                        "🎁 Бесплатная проходка доступна в разделе «Пригласи друзей»." if reward_available else
                         f"Пропуск в игру: {live_price} ⭐. Статус заказа — в «Мои покупки»." if live_price else
                         "Пропуск в игру: статус заказа — в «Мои покупки»." if orders_enabled else
                         "Пропуск в игру: продажи закрыты."])
