@@ -6,7 +6,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, LinkPrevie
 
 from privacy import PRIVACY_URL, SUPPORT, TERMS_URL
 from stars import PRICE
-from ui_v2 import media_panel, profile_widget, retire_panel, rich_html, try_profile_widget, try_rich
+from ui_v2 import media_panel, profile_widget, retire_panel, rich_html, simple_profile_widget, try_profile_widget, try_rich
 
 
 def button(text, action, style=None):
@@ -76,7 +76,7 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
         caption = ["👤 <b>Мой профиль</b>", ""]
         if display and display != username:
             caption.append(f"<b>{escape(display)}</b>")
-        caption.extend([handle, "", "✓ Аккаунт Roblox привязан", "", "Пропуск в игру: продажи закрыты."])
+        caption.extend([handle, "✓ Аккаунт Roblox привязан", "", "Пропуск в игру: продажи закрыты."])
         return "\n".join(caption), keyboard([InlineKeyboardButton(text="Открыть профиль Roblox", url=profile_url)], *footer)
     if name == "settings":
         rows = []
@@ -99,38 +99,43 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
                 "<b>Как получить пропуск?</b>\nПродажи ещё не открыты.\n\n"
                 "<b>Где статистика?</b>\nОба раздела пока в разработке.",
                 keyboard([back("Помощь", "help")]))
+    if name == "help_contact":
+        return ("💬 <b>Связаться с поддержкой</b>\n\n"
+                f"Напишите на нашу почту:\n{escape(SUPPORT)}",
+                keyboard([back("Помощь", "help")]))
     if name == "help":
         return ("💬 <b>Помощь</b>\n\nВозникли вопросы? Мы постараемся вам помочь.\n\n"
-                f"Пока система обращений в разработке. Связаться с поддержкой: {escape(SUPPORT)}\n\n"
-                "Если новый интерфейс не отображается, отправьте /classic. Вернуть его можно через /modern.",
-                keyboard([button("Частые вопросы", "faq")],
+                "Обращения в боте пока недоступны.",
+                keyboard([button("Связаться с поддержкой", "help_contact")],
+                         [button("Частые вопросы", "faq")],
                          [button("Правовые документы", "documents")], [back()]))
-    return ("🌟 <b>Добро пожаловать в официальный бот Michael Swarm!</b>\n\n"
-            "Управляйте аккаунтом, открывайте игровые возможности и следите за прогрессом.\n\n"
+    return ("🌟 <b>Добро пожаловать в Michael Swarm!</b>\n\n"
+            "Официальный бот игрового проекта.\n\n"
             "🐝 Чем бы вы хотели заняться?",
             keyboard([button("🛒 Магазин", "shop", "primary")],
                      [button("📊 Статистика", "stats")],
                      [button("👤 Профиль", "profile"), button("💬 Помощь", "help")]))
 
 
-async def show_screen(message, name, *, edit=False, modern=True, avatar_data=None, **kwargs):
+async def show_screen(message, name, *, edit=False, avatar_data=None, **kwargs):
     text, markup = screen(name, **kwargs)
-    if modern and name == "profile" and kwargs.get("linked"):
+    if name == "profile" and kwargs.get("linked"):
         profile = kwargs.get("profile")
         html = profile_widget(profile, avatar_data)
         # Caption provides a compact text identity on clients without widgets.
         username = getattr(profile, "username", None)
-        caption = (f"Roblox: @{escape(username)} · аккаунт привязан"
+        caption = (f"Roblox: @{username} · аккаунт привязан"
                    if username else "Аккаунт Roblox привязан")
-        if await try_profile_widget(message, html, caption, markup, edit=edit):
+        if await try_profile_widget(message, html, caption, markup, edit=edit,
+                                    retry_html=simple_profile_widget(profile, avatar_data)):
             return
-    if modern and await try_rich(message, rich_html(name, text), markup, edit=edit):
+    if await try_rich(message, rich_html(name, text), markup, edit=edit):
         return
     await show_panel(message, text, markup, edit=edit)
 
 
 async def show_panel(message, text, markup, *, edit=False, photo=None):
-    """Ordinary HTML is retained for consent, security prompts and classic mode."""
+    """Ordinary HTML is retained for consent, security prompts and automatic fallback."""
     options = dict(reply_markup=markup, parse_mode=ParseMode.HTML,
                    link_preview_options=LinkPreviewOptions(is_disabled=True))
     if edit and not media_panel(message):
