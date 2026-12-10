@@ -30,7 +30,12 @@ def link(text, url):
 
 def screen(name, *, linked=None, test_checkout=False, profile=None,
            privacy=PRIVACY_URL, terms=TERMS_URL, support_enabled=False, is_admin=False,
-           live_price=None, orders_enabled=False, member=None, access_checked=False):
+           live_price=None, orders_enabled=False, member=None, access_checked=False,
+           referral_enabled=False, base_price=None):
+    referral_rows = ([[InlineKeyboardButton(text="🎁 Пригласи друзей", callback_data="ref:home")]]
+                     if referral_enabled else [])
+    price_text = (f"По приглашению: {live_price} ⭐ вместо {base_price} ⭐"
+                  if live_price and base_price and live_price < base_price else f"Стоимость: {live_price} ⭐")
     if name == "welcome":
         return ("🌟 <b>Добро пожаловать в официального бота Michael Swarm!</b>\n\n"
                 "Это официальный бот игрового проекта. Привяжите аккаунт Roblox, "
@@ -44,10 +49,10 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
                 "Доступ к закрытой игре в Roblox.\nРазовая покупка.\n\n"
                 + ("✅ Пропуск уже есть." if member is True else
                    "Не удалось проверить наличие доступа. Обновите профиль." if linked and access_checked and member is None else
-                   f"Стоимость: {live_price} ⭐" if live_price else
+                   price_text if live_price else
                    "Доступен только тестовый платёж." if test_checkout else "Продажи пока закрыты."),
                 keyboard([button("Пропуск в игру", "pass", "primary")],
-                         [button("Мои покупки", "purchases")], [back()]))
+                         [button("Мои покупки", "purchases")], *referral_rows, [back()]))
     if name == "pass":
         title = "🎟 <b>Пропуск в Michael Swarm</b>"
         if member is True:
@@ -61,8 +66,8 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
             rows = ([InlineKeyboardButton(text=f"Купить · {live_price} ⭐", callback_data="pay:buy", style="primary")]
                     if linked else [button("Привязать Roblox", "link", "primary")])
             return (f"{title}\n\nРазовая покупка для привязанного Roblox-аккаунта. "
-                    f"Стоимость: {live_price} ⭐.\n\nСначала подайте заявку в группу Roblox.",
-                    keyboard(rows, [back("Магазин", "shop")]))
+                    f"{price_text}.\n\nСначала подайте заявку в группу Roblox.",
+                    keyboard(rows, *referral_rows, [back("Магазин", "shop")]))
         if test_checkout:
             return (f"{title}\n\nТестовый платёж не даёт доступ к игре.",
                     keyboard([button(f"Тестовый счёт · {PRICE} ⭐", "invoice", "primary")],
@@ -84,7 +89,7 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
         return (f"<b>{title}</b>\n\n{description}\n\n🚧 Раздел в разработке.",
                 keyboard([back("Статистика", "stats")]))
     if name == "profile":
-        footer = [[button("Мои покупки", "purchases_profile")],
+        footer = [[button("Мои покупки", "purchases_profile")], *referral_rows,
                   [button("⚙ Настройки", "settings")], [back()]]
         if not linked:
             return ("👤 <b>Мой профиль</b>\n\nАккаунт Roblox ещё не привязан.",
