@@ -18,9 +18,14 @@ ISSUER = "https://apis.roblox.com/oauth/"
 def page(text, *, status=200, link=None):
     body = '<!doctype html><html lang="ru"><meta charset="utf-8">'
     body += '<meta name="viewport" content="width=device-width, initial-scale=1">'
-    body += f'<title>Привязка Roblox</title><p>{html.escape(text)}</p>'
+    body += '<title>Привязка Roblox</title>'
     if link:
-        body += f'<p><a href="{html.escape(link, quote=True)}">Открыть подтверждение в Telegram</a></p>'
+        # Navigate only after the existing verified, owner-bound ticket was issued.
+        # Retain a visible link if the browser blocks automatic app navigation.
+        body += f'<meta http-equiv="refresh" content="1;url={html.escape(link, quote=True)}">'
+    body += f'<p>{html.escape(text)}</p>'
+    if link:
+        body += f'<p><a href="{html.escape(link, quote=True)}" rel="noreferrer">Вернуться в Telegram</a></p>'
     return web.Response(text=body, content_type="text/html", status=status, headers={
         "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
         "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
