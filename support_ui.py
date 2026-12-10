@@ -67,7 +67,7 @@ class SupportUI:
         text = ("Обращение закрыто" if closed else
                 "Новое сообщение в поддержке" if admin else "Поддержка ответила на ваше обращение")
         try:
-            await bot.send_message(int(target), f"{text} · #{ticket}",
+            await bot.send_message(int(target), f"{text} · #{ticket[:8]}",
                                    reply_markup=keyboard([sb("Открыть обращение", f"{action}:{ticket}")]),
                                    protect_content=True)
             return True
@@ -88,7 +88,8 @@ class SupportUI:
         for item in records:
             ticket = item["ticket"]
             state = "Закрыто" if item["closed"] else (
-                "Нужен ответ" if item["messages"][-1][0] == "user" else "Ответ отправлен")
+                ("Нужен ответ" if admin else "Ожидает ответа")
+                if item["messages"][-1][0] == "user" else ("Ответ отправлен" if admin else "Есть ответ"))
             action = "aview" if admin else "view"
             rows.append([sb(f"#{ticket[:8]} · {state}", f"{action}:{ticket}")])
         mode = "closed" if closed else "open" if closed is False else "all"
@@ -149,7 +150,7 @@ class SupportUI:
         prompt = await message.answer(
             f"Напишите {'обращение' if kind == 'new' else 'ответ'} одним текстовым сообщением "
             f"(до {MAX_TEXT} символов). Ответьте именно на это сообщение. /cancel — отмена.",
-            reply_markup=ForceReply(selective=True),
+            reply_markup=ForceReply(),
             protect_content=True,
         )
         self.pending[owner] = (kind, ticket, prompt.message_id, self.clock() + PROMPT_TTL)
@@ -257,7 +258,9 @@ class SupportUI:
                     if not admin:
                         target = self.admin_id
             except TicketError as exc:
-                await message.answer(str(exc))
+                rows = [[sb("Попробовать снова", "new" if kind == "new" else f"{kind}:{ticket}")],
+                        [sb("К обращениям", "alist:open:0" if admin else "list:all:0")]]
+                await message.answer(str(exc), reply_markup=keyboard(*rows))
                 return
             except (StorageError, sqlite3.Error):
                 await message.answer("Не удалось сохранить сообщение. Попробуйте позже.")
