@@ -14,7 +14,7 @@ from menu import back, button, keyboard, link, show_panel
 from pass_access import access_rows
 from pass_orders import OrderError
 from pass_payments import FAILURES
-from referrals import ReferralError, discounted_price
+from referrals import ReferralError, discounted_price, price_description
 from storage import StorageError
 
 CODE = re.compile(r"[0-9a-f]{24}")
@@ -76,7 +76,7 @@ class ReferralUI:
         price = discounted_price(self.payments.price, self.percent)
         text = (f"{title}\n\nПригласите двух друзей, которые купят проходку по вашей ссылке, "
                 "и получите свою проходку бесплатно!\n\n"
-                f"Цена для приглашённых: <b>{price} ⭐</b> вместо {self.payments.price} ⭐.\n"
+                f"{price_description(price, self.payments.price, self.percent)}.\n"
                 f"Подтверждённые покупки: <b>{min(count, 2)}/2</b>\n\n"
                 f"Ваша ссылка:\n<code>{escape(url)}</code>\n\n"
                 "Учитываются только две разные подтверждённые покупки с выданным доступом. "
@@ -97,7 +97,7 @@ class ReferralUI:
             return
         price = discounted_price(self.payments.price, self.percent)
         text = (f"🎁 <b>Вас пригласили в Michael Swarm!</b>\n\n"
-                f"Цена по приглашению: <b>{price} ⭐</b> вместо {self.payments.price} ⭐.\n\n"
+                f"{price_description(price, self.payments.price, self.percent)}.\n\n"
                 "Чтобы закрепить приглашение, подтвердите его и привяжите свой Roblox. "
                 "Ваша покупка с выданным доступом засчитается пригласившему; "
                 "он увидит только общий прогресс, а не ваш аккаунт или платёжные данные.\n\n"
