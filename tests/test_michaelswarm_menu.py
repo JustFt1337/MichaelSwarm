@@ -49,7 +49,7 @@ class MichaelSwarmMenuTests(unittest.TestCase):
 
     def test_help_and_documents(self):
         _, markup = screen("help")
-        self.assertEqual(actions(markup), ["hy:faq", "hy:documents", "hy:home"])
+        self.assertEqual(actions(markup), ["hy:help_contact", "hy:faq", "hy:documents", "hy:home"])
         self.assertEqual(actions(screen("documents")[1]), ["hy:help"])
 
 
