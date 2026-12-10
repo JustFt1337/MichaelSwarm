@@ -26,9 +26,9 @@ def rich_html(name, text):
     title = sections[0].replace("<b>", "").replace("</b>", "").replace("\n", " ")
     result = [f"<h3>{title}</h3>"]
     for index, part in enumerate(sections[1:]):
-        if index and name in {"shop", "profile", "faq", "stats_game", "stats_macro"}:
+        if (name == "shop" and index == 1) or (name == "profile" and index == len(sections) - 2) or (name == "faq" and index):
             result.append("<hr/>")
-        if name == "shop" and index == len(sections) - 2:
+        if name in {"shop", "profile"} and index == len(sections) - 2:
             result.append(f"<footer>{part}</footer>")
         elif name in {"stats_game", "stats_macro"} and index == len(sections) - 2:
             result.append(f"<footer>{part}</footer>")
@@ -84,14 +84,14 @@ async def compact_avatar(session, url):
 
 
 PROFILE_CSS = """<style>
-h3{margin:0 0 12px;font-size:1.08em}
-.identity{display:flex;align-items:center;gap:12px}
+h3{margin:0 0 8px;font-size:1.08em}
+.identity{display:flex;align-items:center;gap:10px}
 .avatar{width:64px;height:64px;border-radius:12px;object-fit:cover;flex-shrink:0;background:var(--tg-theme-secondary-bg-color)}
 .placeholder{display:flex;align-items:center;justify-content:center;font-size:28px}
 .info{flex:1;min-width:0;overflow-wrap:anywhere}
 .hint{color:var(--tg-theme-hint-color);font-size:.88em}
 .status{color:var(--tg-theme-accent-text-color);font-size:.88em;margin-top:4px}
-hr{border:0;border-top:1px solid var(--tg-theme-section-separator-color);margin:14px 0}
+hr{border:0;border-top:1px solid var(--tg-theme-section-separator-color);margin:10px 0}
 .line{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 </style>"""
 
@@ -148,17 +148,63 @@ async def try_rich(message, html, markup, *, edit=False):
         return False
 
 
-async def try_profile_widget(message, html, caption, markup, *, edit=False):
+def widget_error(exc):
+    """Emit only allowlisted error categories; never log API payloads or user data."""
+    detail = str(getattr(exc, "message", "")).lower()
+    for words, label in (
+        (("too_large", "too large", "too long"), "size_limit"),
+        (("not supported", "unsupported", "not available", "not enabled", "not allowed",
+          "forbidden", "unknown method", "method not found"), "feature_unavailable"),
+        (("html", "parse", "invalid widget", "widget_invalid"), "invalid_widget"),
+        (("reply markup", "reply_markup", "keyboard"), "invalid_keyboard"),
+        (("width", "height"), "invalid_dimensions"),
+    ):
+        if any(word in detail for word in words):
+            return label
+    return type(exc).__name__
+
+
+def simple_profile_widget(profile, avatar=None):
+    """Second attempt with fewer CSS rules, retaining the actual avatar."""
+    display = escape((getattr(profile, "display_name", None) or
+                      getattr(profile, "username", None) or "Игрок")[:100])
+    username = getattr(profile, "username", None)
+    handle = f"@{escape(username[:100])}" if username else "Имя пока недоступно"
+    icon = '<div style="width:56px;font-size:30px;text-align:center">👤</div>'
+    if avatar and avatar.startswith("data:image/jpeg;base64,"):
+        icon = f'<img src="{escape(avatar, quote=True)}" style="width:56px;height:56px;border-radius:10px">'
+    html = ('<b>👤 Мой профиль</b><div style="display:flex;align-items:center;gap:8px;margin-top:8px">'
+            f'{icon}<div style="flex:1;min-width:0;overflow-wrap:anywhere"><b>{display}</b>'
+            f'<br><span style="color:var(--tg-theme-hint-color)">{handle}</span>'
+            '<br>✓ Roblox привязан</div></div><hr>'
+            '<span style="color:var(--tg-theme-hint-color)">Пропуск: продажи закрыты</span>')
+    return html if widget_fits(html) else None
+
+
+async def try_profile_widget(message, html, caption, markup, *, edit=False, retry_html=None):
     if not html:
         return False
-    try:
-        await message.bot.send_widget(chat_id=message.chat.id, html=html,
-                                      caption=caption, parse_mode="HTML",
-                                      reply_markup=markup, allow_queries=False,
-                                      is_shared=False, protect_content=True)
-    except REJECTED:
-        logger.info("Profile widget unavailable; using text profile.")
-        return False
-    if edit:
-        await retire_panel(message)
-    return True
+    # Request a consistent logical width. The Telegram client may clamp it.
+    # Caption is plain text; omit redundant flags on the retry.
+    for index, candidate in enumerate((html, retry_html)):
+        if not candidate:
+            continue
+        try:
+            options = dict(chat_id=message.chat.id, html=candidate, width=340,
+                           caption=caption, parse_mode=None, reply_markup=markup)
+            if index == 0:
+                options.update(allow_queries=False, is_shared=False, protect_content=True)
+            sent = await message.bot.send_widget(**options)
+            if not getattr(sent, "widget", None):
+                # Successful method response should contain a Widget. Avoid sending a
+                # second card before retiring a returned non-widget message.
+                await retire_panel(sent)
+                print("[MichaelSwarm/UI] sendWidget returned no widget", flush=True)
+                continue
+        except REJECTED as exc:
+            print(f"[MichaelSwarm/UI] sendWidget attempt {index + 1}: {widget_error(exc)}", flush=True)
+            continue
+        if edit:
+            await retire_panel(message)
+        return True
+    return False
