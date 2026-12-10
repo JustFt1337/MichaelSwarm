@@ -2,3 +2,4 @@ aiogram>=3.34,<4
 aiohttp>=3.11,<4
 cryptography>=44,<49
 PyJWT>=2.10,<3
+Pillow>=11.3,<13
