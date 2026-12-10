@@ -30,6 +30,8 @@ from stars import CURRENCY, PRICE, TestOrders
 from ui_v2 import compact_avatar
 from support_tickets import SupportTickets
 from support_ui import SupportUI
+from pass_orders import PassOrders
+from pass_payments import PassPayments
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +77,50 @@ def startup(message):
     print(f"[MichaelSwarm] {message}", flush=True)
 
 
+def configuration_report():
+    """Only print allowlisted variable names, never values or secrets."""
+    def present(name):
+        return bool(os.environ.get(name, "").strip())
+
+    mode = os.environ.get("STARS_MODE", "off").strip().lower()
+    sandbox = mode == "test"
+    live = mode == "live"
+    oauth_names = ("ROBLOX_OAUTH_CLIENT_ID", "ROBLOX_OAUTH_CLIENT_SECRET",
+                   "ROBLOX_OAUTH_REDIRECT_URI")
+    oauth_partial = any(present(name) for name in oauth_names)
+    support = os.environ.get("SUPPORT_TICKETS_ENABLED", "0").strip() == "1"
+    required_names = {"BOT_TOKEN", "ROBLOX_GROUP_ID"}
+    if sandbox:
+        required_names.update({"ADMIN_TELEGRAM_ID", KEY_ENV})
+    else:
+        required_names.add("ROBLOX_API_KEY")
+        if live or oauth_partial or Path("data/account_links.sqlite3").exists():
+            required_names.update(oauth_names)
+            required_names.add(KEY_ENV)
+        if support or live:
+            required_names.add("ADMIN_TELEGRAM_ID")
+            required_names.add(KEY_ENV)
+        if Path("data/support.sqlite3").exists() or Path("data/stars_live.sqlite3").exists():
+            required_names.add(KEY_ENV)
+        if live:
+            required_names.update({"PASS_PRICE_STARS", "PASS_SALES_APPROVED"})
+    known = required_names | set(oauth_names) | {
+        "ADMIN_TELEGRAM_ID", KEY_ENV, "PORT", "PRIVACY_URL", "TERMS_URL",
+        "PROFILE_CACHE_SECONDS", "APP_LOG_LEVEL", "STARS_MODE",
+        "SUPPORT_TICKETS_ENABLED", "PROFILE_WIDGETS_ENABLED",
+        "PASS_PRICE_STARS", "PASS_SALES_APPROVED", "ROBLOX_API_KEY",
+    }
+    missing = sorted(name for name in required_names if not present(name))
+    optional = sorted(name for name in known - required_names if not present(name))
+    if optional:
+        startup("Не заданы необязательные переменные (по умолчанию или функция отключена): "
+                + ", ".join(optional))
+    if missing:
+        startup("Не хватает обязательных переменных: " + ", ".join(missing))
+        raise SystemExit("Восстанови перечисленные обязательные переменные в Bothost.")
+    startup("Все обязательные переменные присутствуют; проверяю формат.")
+
+
 async def telegram_identity(bot):
     for attempt in range(3):
         try:
@@ -93,6 +139,7 @@ async def telegram_identity(bot):
 
 async def main():
     startup("Процесс запущен. Проверяю настройки и хранилище.")
+    configuration_report()
     token = required("BOT_TOKEN")
     group_id = required_id("ROBLOX_GROUP_ID")
     # Optional until the owner looks up their ID. Without it, no one can approve.
@@ -101,8 +148,21 @@ async def main():
         raise SystemExit("ADMIN_TELEGRAM_ID должен содержать числовой ID.")
 
     mode = os.environ.get("STARS_MODE", "off").strip().lower()
-    if mode not in {"off", "test"}:
-        raise SystemExit("STARS_MODE: разрешены только off и test.")
+    if mode not in {"off", "test", "live"}:
+        raise SystemExit("STARS_MODE: разрешены off, test и live.")
+    live = mode == "live"
+    price = 0
+    if live:
+        if os.environ.get("PASS_SALES_APPROVED", "0") != "1":
+            raise SystemExit("До запуска продаж проверь разрешение Roblox и обнови документы; PASS_SALES_APPROVED должен быть 1.")
+        if not admin_id:
+            raise SystemExit("Для продаж укажи ADMIN_TELEGRAM_ID.")
+        try:
+            price = int(required("PASS_PRICE_STARS"))
+            if not 1 <= price <= 10000:
+                raise ValueError
+        except ValueError:
+            raise SystemExit("PASS_PRICE_STARS: целое число 1–10000.") from None
     sandbox = mode == "test"
     if sandbox and not admin_id:
         raise SystemExit("Для тестовых счетов укажи ADMIN_TELEGRAM_ID из песочницы Telegram.")
@@ -118,6 +178,13 @@ async def main():
     key = None if sandbox else required("ROBLOX_API_KEY")
     oauth = None if sandbox else oauth_config()
     links = oauth[0] if oauth else None
+    if live and not links:
+        raise SystemExit("Для продажи проходки нужна настроенная привязка Roblox.")
+    live_path = Path("data/stars_live.sqlite3")
+    live_orders = (PassOrders(live_path, key=data_key())
+                   if not sandbox and (live or live_path.exists()) else None)
+    if live_orders:
+        live_orders.recover_interrupted()
     widgets_enabled = os.environ.get("PROFILE_WIDGETS_ENABLED", "0").strip() == "1"
     support_flag = os.environ.get("SUPPORT_TICKETS_ENABLED", "0").strip()
     if support_flag not in {"0", "1"}:
@@ -142,6 +209,9 @@ async def main():
         approve_lock = asyncio.Lock()
         profiles = PublicProfiles(session, profile_ttl)
         documents = Documents(session, privacy, terms)
+        payments = (PassPayments(live_orders, links, roblox, approve_lock, documents,
+                                 admin_id, group_id, privacy, terms, enabled=live, price=price)
+                    if live_orders else None)
         actions = Actions()
 
         async def maintenance():
@@ -161,6 +231,8 @@ async def main():
                             orders.prune()
                         if tickets:
                             tickets.prune()
+                        if live_orders:
+                            live_orders.prune()
                     except (StorageError, sqlite3.Error):
                         logger.warning("Не удалось очистить просроченные записи.")
                 tick += 1
@@ -173,6 +245,8 @@ async def main():
                 orders.delete_user(owner)
             if everything and tickets:
                 tickets.delete_user(owner)
+            if live_orders:
+                live_orders.delete_unpaid(owner)
             if support_ui:
                 support_ui.cancel(owner)
             actions.cancel(owner)
@@ -189,6 +263,9 @@ async def main():
                     raise
 
         async def render(message, name, telegram_id, *, edit=False, refresh=False):
+            if payments and name in {"purchases", "purchases_profile"}:
+                await payments.list_orders(message, telegram_id, edit=edit)
+                return
             linked = links.linked_roblox(telegram_id, touch=(name == "profile")) if links else None
             profile = None
             avatar_data = None
@@ -203,6 +280,7 @@ async def main():
                                   test_checkout=may_test(telegram_id),
                                   privacy=privacy, terms=terms, avatar_data=avatar_data, widgets_enabled=widgets_enabled,
                                   support_enabled=support_ui is not None,
+                                  live_price=price if live else None, orders_enabled=payments is not None,
                                   is_admin=bool(admin_id) and str(telegram_id) == admin_id)
             except TelegramBadRequest as exc:
                 if not edit or "message is not modified" not in str(exc).lower():
@@ -244,7 +322,10 @@ async def main():
             test = "\nВ песочнице могут храниться только твои тестовые счета и подтверждения, до 7 дней после срока счёта." if orders else ""
             support = (f"\nОбращения в поддержку: {tickets.count_user(owner)}. "
                        "Хранятся до 30 дней с последнего действия или до удаления." if tickets else "")
-            return ("<b>Мои данные</b>\n\n" + status + test + support + "\n\nНезавершённый вход — до 10 минут в памяти. "
+            purchase_data = (f"\nЗаказы Stars: {live_orders.count_user(owner)}. Подтверждённые или ожидающие сверки платежи "
+                             "не удаляются автоматически: нужны для выдачи доступа, возвратов и обязательного учёта. "
+                             "По вопросам срока хранения обращайтесь в поддержку." if live_orders else "")
+            return ("<b>Мои данные</b>\n\n" + status + test + support + purchase_data + "\n\nНезавершённый вход — до 10 минут в памяти. "
                     "Профиль — только в памяти; OAuth-токены не сохраняются. "
                     "Чат, Roblox и копии хостинга управляются отдельно.")
 
@@ -254,7 +335,8 @@ async def main():
 
         DELETE_TEXT = ("<b>Удалить мои данные?</b>\n\nБот удалит твою привязку, обращения в поддержку, временные данные и, "
                        "в песочнице, твои тестовые счета. Это не удаляет переписку Telegram, "
-                       "данные Roblox или уже созданные резервные копии.")
+                       "данные Roblox или уже созданные резервные копии. "
+                       "Реальные заказы с подтверждённой или ожидающей сверки оплатой сохраняются для исполнения, возвратов и учёта.")
 
         @dp.message(CommandStart())
         async def start(message: Message, command: CommandObject):
@@ -422,7 +504,7 @@ async def main():
                         await panel(query.message, "Не удалось подтвердить удаление. Попробуй снова или обратись в поддержку.",
                                     keyboard([back()]), edit=True)
                         return
-                    text = ("Данные удалены из активного хранилища бота. Переписка, системы Roblox и резервные копии не изменены."
+                    text = ("Привязка, обращения и удаляемые данные очищены. Реальные заказы, требующие исполнения или учёта, сохраняются. Переписка Telegram, системы Roblox и резервные копии не изменены."
                             if kind == "delete" else "Аккаунт отвязан. Можно привязать другой. Разрешения в Roblox не изменены.")
                     await panel(query.message, text, keyboard([back("Мой аккаунт", "profile")]), edit=True)
             elif action in {"home", "welcome", "shop", "pass", "purchases", "purchases_profile", "stats", "stats_game",
@@ -431,6 +513,12 @@ async def main():
 
         @dp.pre_checkout_query()
         async def checkout(query: PreCheckoutQuery):
+            if not sandbox:
+                if payments:
+                    await payments.checkout(query)
+                else:
+                    await query.answer(ok=False, error_message="Оплата недоступна.")
+                return
             try:
                 ok = may_test(query.from_user.id) and orders.authorize(
                     query.invoice_payload, query.from_user.id, query.currency, query.total_amount, query.id)
@@ -444,6 +532,12 @@ async def main():
 
         @dp.message(F.successful_payment)
         async def successful_payment(message: Message):
+            if not sandbox:
+                if payments:
+                    await payments.successful(message)
+                elif message.from_user:
+                    await message.answer("Получен платёж, но хранилище заказов недоступно. Не оплачивайте повторно; обратитесь в /paysupport.")
+                return
             if orders is None or not message.from_user:
                 return
             payment = message.successful_payment
@@ -460,6 +554,11 @@ async def main():
                 logger.warning("Unmatched test payment received")
                 await message.answer("Не удалось сверить тестовый платёж. Не выставляй новый счёт, обратись в помощь.",
                                      reply_markup=keyboard([button("💬 Помощь", "help")], [back()]))
+
+        @dp.message(F.refunded_payment)
+        async def refunded_payment(message: Message):
+            if payments:
+                await payments.refunded(message)
 
         @dp.message(Command("id"))
         async def show_id(message: Message):
@@ -498,6 +597,8 @@ async def main():
             else:
                 await message.answer(f"Заявка пользователя Roblox {user_id} не найдена.")
 
+        if payments:
+            payments.register(dp)
         if support_ui:
             support_ui.register(dp)
         async with Bot(token, session=AiohttpSession(api=TEST) if sandbox else None) as bot:

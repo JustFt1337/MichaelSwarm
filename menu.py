@@ -28,7 +28,8 @@ def link(text, url):
 
 
 def screen(name, *, linked=None, test_checkout=False, profile=None,
-           privacy=PRIVACY_URL, terms=TERMS_URL, support_enabled=False, is_admin=False):
+           privacy=PRIVACY_URL, terms=TERMS_URL, support_enabled=False, is_admin=False,
+           live_price=None, orders_enabled=False):
     if name == "welcome":
         return ("🌟 <b>Добро пожаловать в официального бота Michael Swarm!</b>\n\n"
                 "Это официальный бот игрового проекта. Привяжите аккаунт Roblox, "
@@ -40,11 +41,18 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
                 "Выберите интересующий вас товар.\n\n"
                 "🎟 <b>Пропуск в Michael Swarm</b>\n"
                 "Доступ к закрытой игре в Roblox.\nРазовая покупка.\n\n"
-                + ("Доступен только тестовый платёж." if test_checkout else "Продажи пока закрыты."),
+                + (f"Стоимость: {live_price} ⭐" if live_price else
+                   "Доступен только тестовый платёж." if test_checkout else "Продажи пока закрыты."),
                 keyboard([button("Пропуск в игру", "pass", "primary")],
                          [button("Мои покупки", "purchases")], [back()]))
     if name == "pass":
         title = "🎟 <b>Пропуск в Michael Swarm</b>"
+        if live_price:
+            rows = ([InlineKeyboardButton(text=f"Купить · {live_price} ⭐", callback_data="pay:buy", style="primary")]
+                    if linked else [button("Привязать Roblox", "link", "primary")])
+            return (f"{title}\n\nРазовая покупка для привязанного Roblox-аккаунта. "
+                    f"Стоимость: {live_price} ⭐.\n\nСначала подайте заявку в группу Roblox.",
+                    keyboard(rows, [back("Магазин", "shop")]))
         if test_checkout:
             return (f"{title}\n\nТестовый платёж не даёт доступ к игре.",
                     keyboard([button(f"Тестовый счёт · {PRICE} ⭐", "invoice", "primary")],
@@ -78,7 +86,10 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
         caption = ["👤 <b>Мой профиль</b>", ""]
         if display and display != username:
             caption.append(f"<b>{escape(display)}</b>")
-        caption.extend([handle, "✓ Аккаунт Roblox привязан", "", "Пропуск в игру: продажи закрыты."])
+        caption.extend([handle, "✓ Аккаунт Roblox привязан", "",
+                        f"Пропуск в игру: {live_price} ⭐. Статус заказа — в «Мои покупки»." if live_price else
+                        "Пропуск в игру: статус заказа — в «Мои покупки»." if orders_enabled else
+                        "Пропуск в игру: продажи закрыты."])
         return "\n".join(caption), keyboard([InlineKeyboardButton(text="Открыть профиль Roblox", url=profile_url)], *footer)
     if name == "settings":
         rows = []
@@ -98,7 +109,7 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
     if name == "faq":
         return ("<b>Частые вопросы</b>\n\n"
                 "<b>Как привязать Roblox?</b>\nОткройте «Профиль» и выберите привязку аккаунта.\n\n"
-                "<b>Как получить пропуск?</b>\nПродажи ещё не открыты.\n\n"
+                "<b>Как получить пропуск?</b>\n" + ("Привяжите Roblox, подайте заявку в группу и оформите покупку в магазине." if live_price else "Продажи ещё не открыты.") + "\n\n"
                 "<b>Где статистика?</b>\nОба раздела пока в разработке.",
                 keyboard([back("Помощь", "help")]))
     if name == "help_contact":
@@ -119,6 +130,8 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
             [button("👤 Профиль", "profile"), button("💬 Помощь", "help")]]
     if support_enabled and is_admin:
         rows.append([InlineKeyboardButton(text="🛡 Админ-панель", callback_data="sup:alist:open:0")])
+    if orders_enabled and is_admin:
+        rows.append([InlineKeyboardButton(text="⭐ Заказы", callback_data="pay:adminlist:0")])
     return ("🌟 <b>Добро пожаловать в официального бота Michael Swarm!</b>\n\n"
             "Управляйте аккаунтом, открывайте игровые возможности и следите за прогрессом.\n\n"
             "🐝 Чем бы вы хотели заняться?", keyboard(*rows))
@@ -126,7 +139,7 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
 
 async def show_screen(message, name, *, edit=False, avatar_data=None, widgets_enabled=False, **kwargs):
     text, markup = screen(name, **kwargs)
-    if widgets_enabled and name == "profile" and kwargs.get("linked"):
+    if widgets_enabled and not kwargs.get("orders_enabled") and name == "profile" and kwargs.get("linked"):
         profile = kwargs.get("profile")
         html = profile_widget(profile, avatar_data)
         # Caption provides a compact text identity on clients without widgets.
