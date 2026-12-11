@@ -33,7 +33,7 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
            privacy=PRIVACY_URL, terms=TERMS_URL, support_enabled=False, is_admin=False,
            live_price=None, orders_enabled=False, member=None, access_checked=False,
            referral_enabled=False, base_price=None, reward_available=False, discount_percent=20, promo_enabled=False, promo_applied=False,
-           admin_panel=False):
+           admin_panel=False, news_available=False):
     referral_rows = ([[InlineKeyboardButton(text="🎁 Пригласи друзей", callback_data="ref:home")]]
                      if referral_enabled else [])
     price_text = price_description(live_price, base_price or live_price, discount_percent) if live_price else ""
@@ -142,6 +142,8 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
         if linked:
             rows.extend([[button("Обновить профиль", "refresh")],
                          [button("Отвязать Roblox", "unlink")]])
+        if news_available:
+            rows.append([InlineKeyboardButton(text="📢 Рассылки",callback_data="news:home")])
         rows.append([button("Мои данные", "data")])
         return ("⚙ <b>Настройки аккаунта</b>\n\nУправляйте привязкой и персональными данными.",
                 keyboard(*rows, [back("Профиль", "profile")]))
