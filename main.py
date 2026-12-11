@@ -284,6 +284,7 @@ async def main():
         admin_ui = AdminUI(admin_id, links, tickets, live_orders, referral_store, payments, access, documents,
                            privacy, terms, mode, support_enabled=support_ui is not None,
                            promo_enabled=promo_enabled)
+        admin_ui.news_ui = news_ui
         if not sandbox:
             admin_ui.register(dp)
         actions = Actions()
