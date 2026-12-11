@@ -296,6 +296,8 @@ async def main():
                             tickets.prune()
                         if live_orders:
                             live_orders.prune()
+                            if tick % 60 == 0:
+                                live_orders.prune_promos()
                         if referral_store:
                             referral_store.prune()
                     except (StorageError, sqlite3.Error):
