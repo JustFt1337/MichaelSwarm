@@ -3,7 +3,7 @@ import asyncio
 import time
 import sqlite3
 from storage import EncryptedDB, StorageError
-from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter
+from aiogram.exceptions import TelegramAPIError, TelegramForbiddenError, TelegramRetryAfter, TelegramBadRequest
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
 SCHEMA = """CREATE TABLE records (id BLOB PRIMARY KEY, kind TEXT NOT NULL,
@@ -76,7 +76,8 @@ class NewsStore(EncryptedDB):
                 return False
             subs=db.execute("SELECT * FROM records WHERE kind='sub'").fetchall()
             pending=db.execute("SELECT COUNT(*) FROM records WHERE kind IN ('queued','sending')").fetchone()[0]
-            if pending+len(subs)>20000:
+            total=db.execute("SELECT COUNT(*) FROM records").fetchone()[0]
+            if pending+len(subs)>20000 or total+len(subs)>100000:
                 return False
             self.put(db,oid,"post",{"channel":channel,"mid":mid},now+30*86400)
             for row in subs:
@@ -140,7 +141,9 @@ async def dispatch(store,bot,channel,handle):
                 await asyncio.sleep(max(1,exc.retry_after))
             except TelegramForbiddenError:
                 store.unsubscribe(item["owner"])
-            except TelegramAPIError:
+            except TelegramBadRequest:
+                store.finish(oid,"failed")
+            except (TelegramAPIError, TimeoutError, OSError):
                 store.finish(oid,"unknown")
             else:
                 store.finish(oid,"sent")
