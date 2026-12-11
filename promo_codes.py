@@ -168,6 +168,12 @@ class PromoMixin:
             _,item = self._discount_row(db,owner,subject)
             return (item["id"],item["percent"]) if item else (None,0)
 
+    def promo_name(self,owner,subject):
+        with self.connect() as db:
+            _,item=self._discount_row(db,owner,subject)
+            parent=self._promo_row(db,item["campaign"]) if item and item.get("campaign") else None
+            return self._promo_read(parent)["name"] if parent else None
+
     def promo_kind(self, code):
         if not CODE_RE.fullmatch(code):
             return None
@@ -292,7 +298,13 @@ class PromoMixin:
                 item = self._promo_read(row)
                 if item["kind"] == "campaign-ms":
                     continue  # Preserve named campaign and evidence; never silently recycle a name.
-                if item["expires"] is None or item["expires"] > self.clock()-30*86400:
+                expires=item["expires"]
+                if item.get("campaign"):
+                    parent=self._promo_row(db,item["campaign"])
+                    if parent and self._promo_read(parent)["revoked"] and not self._reserved(db,item):
+                        db.execute("DELETE FROM promo_codes WHERE id=?",(item["id"],))
+                        continue
+                if expires is None or expires > self.clock()-30*86400:
                     continue
                 order = self._get(db,item["order"]) if item["order"] else None
                 if item["kind"] == "free-ms" and item["order"]:
