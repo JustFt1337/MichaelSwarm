@@ -119,7 +119,10 @@ def configuration_report():
             required_names.update({"PASS_PRICE_STARS", "PASS_SALES_APPROVED"})
         if promo:
             required_names.add("PROMO_CODES_APPROVED")
+    if not sandbox and (os.environ.get("NEWS_ENABLED","0")=="1" or Path("data/news.sqlite3").exists()):
+        required_names.update({KEY_ENV,"ADMIN_TELEGRAM_ID"})
     known = required_names | set(oauth_names) | {
+        "NEWS_ENABLED", "NEWS_CHANNEL_ID",
         "ADMIN_TELEGRAM_ID", KEY_ENV, "PORT", "PRIVACY_URL", "TERMS_URL",
         "PROFILE_CACHE_SECONDS", "APP_LOG_LEVEL", "STARS_MODE",
         "SUPPORT_TICKETS_ENABLED", "PROFILE_WIDGETS_ENABLED",
@@ -442,7 +445,7 @@ async def main():
             await panel(message, data_text(owner), keyboard(
                 [button("Удалить мои данные", "delete")], [back("Настройки", "settings")]), edit=edit)
 
-        DELETE_TEXT = ("<b>Удалить мои данные?</b>\n\nБот удалит твою привязку, обращения в поддержку, временные данные и, "
+        DELETE_TEXT = ("<b>Удалить мои данные?</b>\n\nБот удалит твою привязку, обращения в поддержку, подписку на новости и записи доставки, временные данные и, "
                        "в песочнице, твои тестовые счета. Это не удаляет переписку Telegram, "
                        "данные Roblox или уже созданные резервные копии. "
                        "Реферальная запись, неиспользованные приглашения и незадействованные привязки ключей удаляются. Реальные заказы, активации и начисленные награды "
