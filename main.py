@@ -36,6 +36,8 @@ from pass_access import PassAccess
 from referrals import Referrals, ReferralError
 from referral_ui import ReferralUI
 from admin_ui import AdminUI
+from news import NewsStore, dispatch
+from news_ui import NewsUI
 
 logger = logging.getLogger(__name__)
 
@@ -231,6 +233,15 @@ async def main():
     tickets = (SupportTickets(support_path, key=data_key())
                if not sandbox and (support_enabled or support_path.exists()) else None)
     support_ui = SupportUI(tickets, admin_id, privacy) if support_enabled else None
+    news_flag = os.environ.get("NEWS_ENABLED", "0")
+    if news_flag not in {"0", "1"}:
+        raise SystemExit("NEWS_ENABLED: 0 или 1.")
+    news_enabled = not sandbox and news_flag == "1"
+    news_path = Path("data/news.sqlite3")
+    news_source = os.environ.get("NEWS_CHANNEL_ID", "").strip()
+    if news_source and not re.fullmatch(r"-[0-9]+", news_source):
+        raise SystemExit("NEWS_CHANNEL_ID: отрицательный числовой ID.")
+    news_store = NewsStore(news_path,key=data_key()) if not sandbox and (news_enabled or news_path.exists()) else None
     dp = Dispatcher()
     dp.message.filter(F.chat.type == ChatType.PRIVATE)
 
@@ -267,6 +278,9 @@ async def main():
             @dp.callback_query(F.data.startswith("ref:"))
             async def referrals_closed(query: CallbackQuery):
                 await query.answer("Реферальная программа пока закрыта.", show_alert=True)
+        news_ui = NewsUI(news_store,admin_id,int(news_source) if news_source else "@MichaelSwarm",documents,privacy,news_enabled) if news_store else None
+        if news_ui:
+            news_ui.register(dp)
         admin_ui = AdminUI(admin_id, links, tickets, live_orders, referral_store, payments, access, documents,
                            privacy, terms, mode, support_enabled=support_ui is not None,
                            promo_enabled=promo_enabled)
@@ -300,6 +314,8 @@ async def main():
                                 live_orders.prune_promos()
                         if referral_store:
                             referral_store.prune()
+                        if news_store:
+                            news_store.prune()
                     except (StorageError, sqlite3.Error):
                         logger.warning("Не удалось очистить просроченные записи.")
                 tick += 1
@@ -316,6 +332,8 @@ async def main():
                 live_orders.delete_unpaid(owner)
                 if everything:
                     live_orders.delete_unused_promos(owner)
+            if everything and news_store:
+                news_store.unsubscribe(owner)
             admin_ui.cancel(owner)
             if referral_store and everything:
                 referral_store.delete_user(owner)
@@ -363,7 +381,7 @@ async def main():
                                   live_price=quoted_price, orders_enabled=payments is not None,
                                   referral_enabled=referral_enabled, base_price=price if live else None, discount_percent=applied_discount,
                                   promo_enabled=promo_enabled, promo_applied=bool(applied_promo),
-                                  admin_panel=not sandbox,
+                                  admin_panel=not sandbox, news_available=news_ui is not None,
                                   reward_available=bool(referral_enabled and linked and payments.reward_available(telegram_id, linked)),
                                   member=member, access_checked=access_checked,
                                   is_admin=bool(admin_id) and str(telegram_id) == admin_id)
@@ -414,7 +432,8 @@ async def main():
                         "хранится до 180 дней с последней реферальной активности или до удаления. "
                         "Сведения в уже оформленных заказах сохраняются."
                         if referral_store and referral_store.has_user(owner) else "")
-            return ("<b>Мои данные</b>\n\n" + status + test + support + purchase_data + ref_data + ("\nНеиспользованные привязки промокодов можно удалить. Использованные ключи и промокоды сохраняются с заказом." if live_orders else "") + "\n\nНезавершённый вход — до 10 минут в памяти. "
+            news_data = ("\nПодписка на новости: " + ("есть" if news_store.subscribed(owner) else "нет") + ". Отписка удаляет подписку и записи доставки." if news_store else "")
+            return ("<b>Мои данные</b>\n\n" + news_data + "\n" + status + test + support + purchase_data + ref_data + ("\nНеиспользованные привязки промокодов можно удалить. Использованные ключи и промокоды сохраняются с заказом." if live_orders else "") + "\n\nНезавершённый вход — до 10 минут в памяти. "
                     "Профиль — только в памяти; OAuth-токены не сохраняются. "
                     "Чат, Roblox и копии хостинга управляются отдельно.")
 
@@ -706,10 +725,15 @@ async def main():
         async with Bot(token, session=AiohttpSession(api=TEST) if sandbox else None) as bot:
             runner = None
             cleanup = asyncio.create_task(maintenance())
+            news_task = None
             try:
                 startup("Настройки и хранилище проверены. Проверяю Telegram API.")
                 identity = await telegram_identity(bot)
                 startup("Telegram API ответил на getMe.")
+                if news_ui:
+                    startup(await news_ui.configure(bot,identity.id))
+                    if news_ui.channel is not None:
+                        news_task=asyncio.create_task(dispatch(news_store,bot,news_ui.channel,news_ui.handle))
                 if chat_enabled:
                     startup(await access.configure_chat(bot, identity.id))
                 if referral_ui:
@@ -726,6 +750,9 @@ async def main():
                 startup("Начинаю получать обновления Telegram (polling).")
                 await dp.start_polling(bot, close_bot_session=False, allowed_updates=dp.resolve_used_update_types())
             finally:
+                if news_task:
+                    news_task.cancel()
+                    await asyncio.gather(news_task,return_exceptions=True)
                 cleanup.cancel()
                 await asyncio.gather(cleanup, return_exceptions=True)
                 if runner:
