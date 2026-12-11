@@ -10,7 +10,7 @@ from aiogram import F
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.filters import Command
-from aiogram.types import InlineKeyboardButton, Message
+from aiogram.types import InlineKeyboardButton, Message, ForceReply
 
 from menu import back, button, keyboard, show_panel, link
 from pass_orders import OrderError
@@ -36,6 +36,7 @@ class AdminUI:
         self.privacy,self.terms,self.mode = privacy,terms,mode
         self.support_enabled,self.promo_enabled = support_enabled,promo_enabled
         self.attempts = {}
+        self.inputs = {}
         self.last_generate = 0
 
     def admin(self, owner):
@@ -43,12 +44,15 @@ class AdminUI:
 
     def prune(self):
         now = time.monotonic()
+        for owner, (_, _, expiry) in list(self.inputs.items()):
+            if expiry <= now:
+                self.inputs.pop(owner,None)
         for owner, (_, expiry) in list(self.attempts.items()):
             if expiry <= now:
                 self.attempts.pop(owner,None)
 
     def cancel(self, owner):
-        self.attempts.pop(owner,None)
+        self.inputs.pop(owner,None)
 
     async def panel(self, message, text, rows, *, edit=False):
         try:
@@ -92,7 +96,7 @@ class AdminUI:
                           f"Требуют внимания: <b>{review}</b>",
                           f"Учтённые платежи: <b>{paid} ⭐</b>",
                           f"Подтверждённые возвраты: {refunds} ⭐",
-                          f"Ключей: {counts['total']} · свободных: {counts['available']} · закреплённых: {counts['bound']}"])
+                          f"Ключей: {counts['total']} · свободных: {counts['available']} · промокодов: {counts['campaigns']}"])
         return "\n".join(parts)
 
     async def home(self,message,owner,*,edit=False):
@@ -115,17 +119,21 @@ class AdminUI:
     async def keys(self,message,offset=0,*,edit=False):
         records,more = self.orders.promo_list(offset)
         rows = [[cb("FREE-MS","new:free-ms"),cb("FREE-KK","new:free-kk")],
-                [cb("SALE-MS · −20%","new:sale-ms")]]
+                [cb("➕ Создать промокод","campaign","primary")]]
         lines = ["🔑 <b>Ключи и промокоды</b>","",
-                 "Одноразовые ключи. По умолчанию срок 30 дней. Полный ключ показывается один раз.",
+                 "Ключи одноразовые; срок можно выбрать, в том числе бессрочный. Промокоды общие.",
                  "FREE-KK — резерв для будущего макроса, активации пока нет.",
-                 "Для другого срока/скидки: /key free-ms 30, /key free-kk 90, /key sale-ms 35 14.",
+                 "/key free-ms 0 — бессрочно. /promo NEWYEAR 50 14 100 — скидка, дни, лимит.",
                  "","Последние ключи (ID, не секрет):"]
         for item in records:
-            label = KINDS[item["kind"]]
+            label = item["name"] if item["kind"]=="campaign-ms" else KINDS.get(item["kind"],"Скидка")
             status = "отозван" if item["revoked"] else "свободен" if item["usable"] and not item["owner"] else "закреплён" if item["usable"] else "неактивен"
-            date = datetime.fromtimestamp(item["expires"],timezone.utc).strftime("%d.%m.%Y")
-            lines.append(f"{label} · {item['id'][:8]} · {status} · до {date}")
+            date = datetime.fromtimestamp(item["expires"],timezone.utc).strftime("%d.%m.%Y") if item["expires"] is not None else "бессрочно"
+            if item["kind"]=="campaign-ms":
+                limit=item["limit"] or "∞"
+                lines.append(f"{escape(label)} · −{item['percent']}% · {item['paid']} оплачено · {item['reserved']}/{limit} занято · {status} · {date}")
+            else:
+                lines.append(f"{label} · {item['id'][:8]} · {status} · {date}")
             if not item["revoked"]:
                 rows.append([cb(f"Отозвать {label} · {item['id'][:8]}","revoke:"+item["id"])])
         nav=[]
@@ -145,11 +153,38 @@ class AdminUI:
         self.last_generate = time.monotonic()
         oid,code = self.orders.generate_promo(kind,percent=percent,days=days)
         await message.answer(f"🔑 <b>Ключ создан</b>\n\n<code>{escape(code)}</code>\n\n"
-                             f"Срок: {days} дн. · {percent}% скидки\nID: <code>{oid}</code>\n"
+                             f"Срок: {str(days)+' дн.' if days else 'бессрочно'}\nID: <code>{oid}</code>\n"
                              "Сохраните ключ сейчас: повторно он не показывается. "
                              "Не публикуйте одноразовый ключ в открытом чате.",
                              parse_mode="HTML",
                              reply_markup=keyboard([cb("К списку ключей","keys")]))
+
+    async def ask(self,message,owner,kind,text):
+        self.prune()
+        if owner not in self.inputs and len(self.inputs)>=1000:
+            await message.answer("Слишком много запросов. Попробуйте позже.")
+            return
+        prompt=await message.answer(text,reply_markup=ForceReply(selective=True,input_field_placeholder="Введите ответ"))
+        self.inputs[owner]=(kind,prompt.message_id,time.monotonic()+300)
+
+    def matches_input(self,message):
+        if not message.from_user or not private(message,message.from_user.id) or not message.reply_to_message:
+            return False
+        self.prune()
+        pending=self.inputs.get(message.from_user.id)
+        return bool(pending and message.reply_to_message.message_id==pending[1] and message.text and not message.text.startswith("/"))
+
+    async def create_campaign(self,message,value):
+        parts=value.split()
+        if len(parts)!=4:
+            raise PromoError("Введите: NEWYEAR 50 14 100 (название, %, дни, лимит; 0 = без срока/лимита).")
+        try:
+            name=parts[0].upper()
+            percent,days,limit=map(int,parts[1:])
+        except ValueError:
+            raise PromoError("Скидка, срок и лимит должны быть числами.") from None
+        self.orders.create_campaign(name,percent,days,limit)
+        await message.answer(f"✅ Промокод {name} создан: −{percent}%, срок {days or 'бессрочно'}, лимит {limit or 'без лимита'}.",reply_markup=keyboard([cb("К списку","keys")]))
 
     async def redeem(self,message,owner,code):
         if not self.promo_enabled or not self.payments or not self.links:
@@ -200,7 +235,7 @@ class AdminUI:
             return
         if kind == "sale-ms":
             await message.answer(f"✅ Промокод закреплён: скидка {percent}%. Применяется самая выгодная скидка; скидки не суммируются. При покупке по промокоду реферальный зачёт не начисляется; при равной цене приоритет у реферала.",
-                                 reply_markup=keyboard([button("Магазин","shop","primary")]))
+                                 reply_markup=keyboard([button("Купить проходку","pass","primary")],[InlineKeyboardButton(text="Убрать промокод",callback_data="promo:remove")]))
         else:
             await self.payments.deliver(message.bot,oid)
 
@@ -217,18 +252,48 @@ class AdminUI:
             try:
                 parts = (command.args or "").split()
                 if not parts or parts[0] not in KINDS:
-                    raise PromoError("Пример: /key free-ms 30 или /key sale-ms 20 30")
+                    raise PromoError("Пример: /key free-ms 0")
                 kind = parts[0]
-                if kind == "sale-ms" and len(parts) in {2,3}:
-                    await self.generate(message,kind,int(parts[1]),int(parts[2]) if len(parts)==3 else 30)
-                elif kind != "sale-ms" and len(parts) in {1,2}:
+                if len(parts) in {1,2}:
                     await self.generate(message,kind,days=int(parts[1]) if len(parts)==2 else 30)
                 else:
                     raise PromoError("Проверьте формат команды.")
             except (PromoError,ValueError):
-                await message.answer("Формат: /key free-ms 30, /key free-kk 30, /key sale-ms 20 30. Срок 1–365 дней, скидка 1–90%.")
+                await message.answer("Формат: /key free-ms 0 или /key free-kk 30. Срок 0 (бессрочно) или 1–365 дней.")
             except (StorageError,sqlite3.Error):
                 await message.answer("Не удалось создать ключ.")
+
+        @dp.message(Command("promo"))
+        async def campaign_command(message,command):
+            if not message.from_user or not private(message,message.from_user.id) or not self.admin(message.from_user.id) or not self.orders:
+                return
+            try:
+                await self.create_campaign(message,command.args or "")
+            except PromoError as exc:
+                await message.answer(str(exc))
+            except (StorageError,sqlite3.Error):
+                await message.answer("Не удалось создать промокод.")
+
+        @dp.message(self.matches_input)
+        async def input_reply(message):
+            owner=message.from_user.id
+            pending=self.inputs.pop(owner,None)
+            if not pending or not message.reply_to_message or pending[1]!=message.reply_to_message.message_id:
+                return
+            try:
+                if pending[0]=="campaign" and self.admin(owner) and self.orders:
+                    await self.create_campaign(message,message.text)
+                elif pending[0]=="redeem":
+                    code=message.text.strip().upper()
+                    try:
+                        await message.delete()
+                    except TelegramAPIError:
+                        pass
+                    await self.redeem(message,owner,code)
+            except (PromoError,OrderError) as exc:
+                await message.answer(str(exc),reply_markup=keyboard([InlineKeyboardButton(text="Повторить ввод",callback_data="promo:home")] if pending[0]=="redeem" else [cb("К списку","keys")]))
+            except (StorageError,sqlite3.Error):
+                await message.answer("Не удалось выполнить действие. Проверьте покупки или список ключей.")
 
         @dp.message(Command("redeem"))
         async def redeem_command(message,command):
@@ -248,18 +313,39 @@ class AdminUI:
             except (StorageError,sqlite3.Error):
                 await message.answer("Не удалось обработать ключ. Проверьте покупки перед повторной активацией.")
 
-        @dp.callback_query(F.data == "promo:home")
+        @dp.callback_query(F.data.in_({"promo:home","promo:input","promo:remove","promo:cancel"}))
         async def user_promo(query):
-            if not private(query.message,query.from_user.id):
+            owner=query.from_user.id
+            if not private(query.message,owner):
                 await query.answer()
                 return
             await query.answer()
-            text = ("🔑 <b>Активировать код</b>\n\nОтправьте команду /redeem КОД в этот личный чат. "
-                    "Ключ закрепляется за исходной парой аккаунтов. Скидки не суммируются; "
-                    "при равной цене приоритет у реферала. Покупка по промокоду не засчитывается рефереру. Бесплатный ключ не считается оплатой.\n\n"
-                    +link("Условия",self.terms)+" · "+link("Конфиденциальность",self.privacy)
-                    if self.promo_enabled else "Активация ключей пока закрыта.")
-            await self.panel(query.message,text,[[back("Магазин","shop")]],edit=True)
+            self.inputs.pop(owner,None)
+            if not self.promo_enabled:
+                await self.panel(query.message,"Активация кодов пока закрыта.",[[back("Магазин","shop")]],edit=True)
+                return
+            subject=self.links.linked_roblox(owner) if self.links else None
+            if query.data=="promo:input":
+                if not subject:
+                    await self.panel(query.message,"Сначала привяжите Roblox.",[[button("Привязать Roblox","link","primary")],[back("Магазин","shop")]],edit=True)
+                    return
+                await self.panel(query.message,"🔑 Введите код ответом на следующее сообщение.",[[InlineKeyboardButton(text="Отмена",callback_data="promo:cancel")]],edit=True)
+                await self.ask(query.message,owner,"redeem","Отправьте промокод или ключ активации (например NEWYEAR).")
+                return
+            if query.data=="promo:remove" and subject:
+                self.orders.remove_discount(owner,subject)
+                await self.panel(query.message,"Неиспользованный промокод убран. Уже выставленные счета не меняются.",[[button("К проходке","pass")],[back("Магазин","shop")]],edit=True)
+                return
+            _,percent=self.orders.promo_discount(owner,subject) if subject else (None,0)
+            text=("🔑 <b>Промокоды и ключи</b>\n\nЕсть промокод на скидку или ключ бесплатного доступа? "
+                  "Нажмите «Ввести код» и отправьте его в ответ на сообщение.\n\n"
+                  "Скидки не суммируются. При равной цене приоритет у реферала; покупка по промокоду не засчитывается рефереру. "
+                  "Бесплатный ключ не является оплатой.\n\n"+link("Условия",self.terms)+" · "+link("Конфиденциальность",self.privacy))
+            rows=[[InlineKeyboardButton(text="Ввести код",callback_data="promo:input",style="primary")]]
+            if percent:
+                text+=f"\n\nАктивный промокод: −{percent}%"
+                rows.append([InlineKeyboardButton(text="Убрать промокод",callback_data="promo:remove")])
+            await self.panel(query.message,text,[*rows,[back("Магазин","shop")]],edit=True)
 
         @dp.callback_query(F.data.startswith("manage:"))
         async def manage(query):
@@ -280,12 +366,17 @@ class AdminUI:
                         await self.keys(message,edit=True)
                     elif re.fullmatch(r"keys:[0-9]{1,4}",action):
                         await self.keys(message,int(action[5:]),edit=True)
+                    elif action == "campaign":
+                        await self.ask(message,owner,"campaign","Введите название, скидку (%), срок (дни), лимит использований. Пример: NEWYEAR 50 14 100. 0 для срока или лимита = без ограничения.")
                     elif action.startswith("new:") and action[4:] in KINDS:
                         kind=action[4:]
-                        await self.generate(message,kind,20 if kind=="sale-ms" else 0)
+                        await self.panel(message,"Выберите срок действия одноразового ключа:",[[cb("7 дней",f"gen:{kind}:7"),cb("30 дней",f"gen:{kind}:30")],[cb("90 дней",f"gen:{kind}:90"),cb("♾ Бессрочно",f"gen:{kind}:0","primary")],[cb("Отмена","keys")]],edit=True)
+                    elif re.fullmatch(r"gen:(free-ms|free-kk):(0|7|30|90)",action):
+                        _,kind,days=action.split(":")
+                        await self.generate(message,kind,days=int(days))
                     elif re.fullmatch(r"revoke:[0-9a-f]{24}",action):
                         oid=action[7:]
-                        await self.panel(message,"Отозвать ключ? Новые активации будут запрещены. Уже выданный доступ и оформленные счета не отменяются.",
+                        await self.panel(message,"Отозвать код? Новые активации будут запрещены. Уже выданный доступ и оформленные счета не отменяются.",
                                          [[cb("Отозвать","confirm:"+oid,"danger")],[cb("Отмена","keys")]],edit=True)
                     elif re.fullmatch(r"confirm:[0-9a-f]{24}",action):
                         self.orders.revoke_promo(action[8:])
