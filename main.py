@@ -414,7 +414,7 @@ async def main():
                         "хранится до 180 дней с последней реферальной активности или до удаления. "
                         "Сведения в уже оформленных заказах сохраняются."
                         if referral_store and referral_store.has_user(owner) else "")
-            return ("<b>Мои данные</b>\n\n" + status + test + support + purchase_data + ref_data + ("\nНеиспользованные привязки промокодов можно удалить. Использованные ключи сохраняются с заказом." if live_orders else "") + "\n\nНезавершённый вход — до 10 минут в памяти. "
+            return ("<b>Мои данные</b>\n\n" + status + test + support + purchase_data + ref_data + ("\nНеиспользованные привязки промокодов можно удалить. Использованные ключи и промокоды сохраняются с заказом." if live_orders else "") + "\n\nНезавершённый вход — до 10 минут в памяти. "
                     "Профиль — только в памяти; OAuth-токены не сохраняются. "
                     "Чат, Roblox и копии хостинга управляются отдельно.")
 
@@ -518,6 +518,7 @@ async def main():
                 return
             action = query.data[3:]
             telegram_id = query.from_user.id
+            admin_ui.cancel(telegram_id)
             if support_ui:
                 support_ui.cancel(telegram_id)
             if action == "invoice" and not may_test(telegram_id):
