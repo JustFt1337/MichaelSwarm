@@ -155,13 +155,14 @@ class PromoMixin:
             return True
 
     def _discount_row(self, db, owner, subject):
+        candidates=[]
         for row in db.execute("SELECT * FROM promo_codes WHERE pair=?",
                               (self._promo_pair(owner,subject),)):
             item = self._promo_read(row)
             if (item["kind"] == "sale-ms" and item["owner"] == str(owner)
                     and item["subject"] == str(subject) and self._promo_usable(db,item)):
-                return row,item
-        return None,None
+                candidates.append((row,item))
+        return min(candidates,key=lambda entry:(-entry[1]["percent"],entry[1]["id"])) if candidates else (None,None)
 
     def promo_discount(self, owner, subject):
         with self.connect() as db:
@@ -256,6 +257,9 @@ class PromoMixin:
                     self._promo_save(db,item,row[1])
 
     def _reserve_discount(self,db,owner,subject,promo_id,amount,base,oid):
+        if db.execute("SELECT 1 FROM records WHERE (owner=? OR subject=?) AND state='refunded'",
+                      (self._index("owner",owner),self._index("subject",subject))).fetchone():
+            raise PromoError("Предыдущий возврат требует проверки администратора.")
         row,item = self._discount_row(db,owner,subject)
         if (not item or item["id"] != promo_id or
                 discounted_price(base,item["percent"]) != amount):
