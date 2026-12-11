@@ -62,20 +62,22 @@ class AdminUI:
                 raise
 
     def stats(self, section="home"):
-        linked = tickets = refs = 0
+        linked = tickets = refs = waiting = 0
         if self.links:
             with self.links.connect() as db:
                 linked=db.execute("SELECT COUNT(*) FROM records WHERE expires>?",(int(self.links.wall()),)).fetchone()[0]
         if self.tickets:
             with self.tickets.connect() as db:
-                tickets=db.execute("SELECT COUNT(*) FROM records WHERE closed=0 AND updated>?",(self.tickets.clock()-30*86400,)).fetchone()[0]
+                for row in db.execute("SELECT * FROM records WHERE closed=0 AND updated>?",(self.tickets.clock()-30*86400,)):
+                    item=self.tickets._read(row)
+                    tickets+=1
+                    waiting+=int(bool(item["messages"] and item["messages"][-1][0]=="user"))
         if self.referrals:
             with self.referrals.connect() as db:
                 refs=db.execute("SELECT COUNT(*) FROM records WHERE expires>?",(self.referrals.clock(),)).fetchone()[0]
-        if section=="users":
-            return f"👥 <b>Пользователи</b>\n\nПривязки Roblox: <b>{linked}</b>\nРеферальные записи: <b>{refs}</b>\n\n<i>Активные записи локальной базы, не все посетители бота.</i>"
-        if section=="sales" and self.orders:
-            paid=refunds=delivered=free=review=0
+        paid=refunds=delivered=free=review=0
+        counts={"total":0,"available":0,"campaigns_active":0}
+        if self.orders:
             with self.orders.connect() as db:
                 for row in db.execute("SELECT * FROM records WHERE state NOT IN ('invoice','cancelled')"):
                     item=self.orders._read(row)
@@ -85,29 +87,47 @@ class AdminUI:
                             refunds+=item["amount"]
                     if item["state"]=="granted":
                         delivered+=1
-                        free+=int(item.get("kind") in {"activation","reward"})
+                        free+=int(item.get("kind")=="activation")
                     review+=int(item["state"] in {"review","refund_review","authorized","refunding","delivering"})
-            return (f"⭐ <b>Продажи</b>\n\n<b>Платежи</b>\nУчтено: <b>{paid} ⭐</b>\nВозвраты: {refunds} ⭐\n\n"
-                    f"<b>Доступ</b>\nВыдано: {delivered}\nБесплатно: {free}\nТребуют проверки: {review}\n\n<i>Локальный учёт, не баланс Telegram.</i>")
+            counts=self.orders.promo_summary()
+        mode=escape(self.mode.upper())
+        codes="включены" if self.promo_enabled else "выключены"
+        chat="подключён" if self.access.chat_id is not None else "не подключён"
+        system=(f"<b>Статус системы</b> · Оплата: <b>{mode}</b>\n"
+                f"• Коды: <b>{codes}</b>\n"
+                f"• Закрытый чат: <b>{chat}</b>")
+        users=(f"<b>Пользователи</b> · Привязки Roblox: <b>{linked}</b>\n"
+               f"• Реферальные записи: <b>{refs}</b>")
+        support=(f"<b>Поддержка</b> · Открытые обращения: <b>{tickets}</b>\n"
+                 f"• Требуют внимания: <b>{waiting}</b>")
+        sales=(f"<b>Продажи</b> · Выдано по заказам: <b>{delivered}</b>\n"
+               f"• Бесплатно по ключам: <b>{free}</b>\n"
+               f"• Платежи: <b>{paid} ⭐</b>\n"
+               f"• Возвраты: <b>{refunds} ⭐</b>")
+        codes_summary=(f"<b>Промокоды</b> · Всего ключей: <b>{counts['total']}</b>\n"
+                       f"• Свободных: <b>{counts['available']}</b>\n"
+                       f"• Активных промокодов: <b>{counts['campaigns_active']}</b>")
+        if section=="users":
+            return "👥 <b>Пользователи</b>\n\n"+users+"\n\n<i>Активные записи локальной базы.</i>"
+        if section=="sales":
+            return ("⭐ <b>Продажи</b>\n\n"+sales+
+                    f"\n• Заказы на проверке: <b>{review}</b>\n\n<i>Локальный учёт, не баланс Telegram.</i>")
         if section=="system":
-            return ("⚙ <b>Система</b>\n\n"
-                    f"Оплата: <b>{self.mode.upper()}</b>\nКоды: {'включены' if self.promo_enabled else 'выключены'}\n"
-                    f"Закрытый чат: {'подключён' if self.access.chat_id is not None else 'не подключён'}\n\n"
-                    "Настройки меняются через переменные Bothost.")
-        counts=self.orders.promo_summary() if self.orders else {"total":0,"campaigns":0}
-        return (f"<b>Система</b> · оплата {self.mode.upper()}\n"
-                f"Коды: {'вкл.' if self.promo_enabled else 'выкл.'} · чат: {'✅' if self.access.chat_id is not None else '—'}\n\n"
-                f"<b>Сводка</b>\n👥 Привязки: <b>{linked}</b>\n💬 Тикеты: <b>{tickets}</b>\n"
-                f"🔑 Ключи: {counts['total']} · промокоды: {counts['campaigns']}")
+            return "⚙ <b>Система</b>\n\n"+system+"\n\nНастройки меняются через Bothost."
+        return (system+"\n\n───\n\n"+users+"\n\n"+support+"\n\n"+sales+
+                "\n\n"+codes_summary+"\n\n───\n\n<i>Показана локальная статистика бота.</i>")
 
     async def home(self,message,owner,*,edit=False):
         if not self.admin(owner):
             return
         rows=[[cb("👥 Пользователи","users"),cb("⭐ Продажи","sales")]]
+        tools=[]
         if self.orders:
-            rows.append([cb("🔑 Коды","keys","primary")])
+            tools.append(cb("🔑 Коды","keys","primary"))
         if self.support_enabled:
-            rows.append([InlineKeyboardButton(text="💬 Тикеты",callback_data="sup:alist:open:0")])
+            tools.append(InlineKeyboardButton(text="💬 Тикеты",callback_data="sup:alist:open:0"))
+        if tools:
+            rows.append(tools)
         rows.extend([[cb("📢 Рассылки","news"),cb("⚙ Система","system")],[cb("🔄 Обновить","home")],[back()]])
         await self.panel(message,"🛡 <b>Админ-панель</b>\n\n"+self.stats(),rows,edit=edit)
 
