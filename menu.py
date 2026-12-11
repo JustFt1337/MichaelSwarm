@@ -32,11 +32,15 @@ def link(text, url):
 def screen(name, *, linked=None, test_checkout=False, profile=None,
            privacy=PRIVACY_URL, terms=TERMS_URL, support_enabled=False, is_admin=False,
            live_price=None, orders_enabled=False, member=None, access_checked=False,
-           referral_enabled=False, base_price=None, reward_available=False, discount_percent=20):
+           referral_enabled=False, base_price=None, reward_available=False, discount_percent=20, promo_enabled=False, promo_applied=False,
+           admin_panel=False):
     referral_rows = ([[InlineKeyboardButton(text="🎁 Пригласи друзей", callback_data="ref:home")]]
                      if referral_enabled else [])
     price_text = price_description(live_price, base_price or live_price, discount_percent) if live_price else ""
     buy_label = price_label(live_price, base_price or live_price, discount_percent) if live_price else ""
+    if promo_applied:
+        price_text = price_text.replace("По приглашению:", "По промокоду:")
+    promo_rows = [[InlineKeyboardButton(text="🔑 Активировать код", callback_data="promo:home")]] if promo_enabled else []
     if name == "welcome":
         return ("🌟 <b>Добро пожаловать в официального бота Michael Swarm!</b>\n\n"
                 "Это официальный бот игрового проекта. Привяжите аккаунт Roblox, "
@@ -54,7 +58,7 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
                    price_text if live_price else
                    "Доступен только тестовый платёж." if test_checkout else "Продажи пока закрыты."),
                 keyboard([button("Пропуск в игру", "pass", "primary")],
-                         [button("Мои покупки", "purchases")], *referral_rows, [back()]))
+                         [button("Мои покупки", "purchases")], *referral_rows, *promo_rows, [back()]))
     if name == "pass":
         title = "🎟 <b>Пропуск в Michael Swarm</b>"
         if member is True:
@@ -73,13 +77,13 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
                     if linked else [button("Привязать Roblox", "link", "primary")])
             return (f"{title}\n\nРазовая покупка для привязанного Roblox-аккаунта. "
                     f"{price_text}.\n\nСначала подайте заявку в группу Roblox.",
-                    keyboard(rows, *referral_rows, [back("Магазин", "shop")]))
+                    keyboard(rows, *referral_rows, *promo_rows, [back("Магазин", "shop")]))
         if test_checkout:
             return (f"{title}\n\nТестовый платёж не даёт доступ к игре.",
                     keyboard([button(f"Тестовый счёт · {PRICE} ⭐", "invoice", "primary")],
                              [back("Магазин", "shop")]))
         return (f"{title}\n\nПродажи пока закрыты. Оплата и выдача доступа ещё не запущены.",
-                keyboard([back("Магазин", "shop")]))
+                keyboard(*promo_rows, [back("Магазин", "shop")]))
     if name in {"purchases", "purchases_profile"}:
         destination = back("Профиль", "profile") if name == "purchases_profile" else back("Магазин", "shop")
         return ("🧾 <b>Мои покупки</b>\n\nИстория покупок пока находится в разработке.",
@@ -170,10 +174,13 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
     rows = [[button("🛒 Магазин", "shop", "primary")],
             [button("📊 Статистика", "stats")],
             [button("👤 Профиль", "profile"), button("💬 Помощь", "help")]]
-    if support_enabled and is_admin:
-        rows.append([InlineKeyboardButton(text="🛡 Админ-панель", callback_data="sup:alist:open:0")])
-    if orders_enabled and is_admin:
-        rows.append([InlineKeyboardButton(text="⭐ Заказы", callback_data="pay:adminlist:0")])
+    if is_admin and admin_panel:
+        rows.append([InlineKeyboardButton(text="🛡 Админ-панель", callback_data="manage:home")])
+    else:
+        if support_enabled and is_admin:
+            rows.append([InlineKeyboardButton(text="🛡 Админ-панель", callback_data="sup:alist:open:0")])
+        if orders_enabled and is_admin:
+            rows.append([InlineKeyboardButton(text="⭐ Заказы", callback_data="pay:adminlist:0")])
     return ("🌟 <b>Добро пожаловать в официального бота Michael Swarm!</b>\n\n"
             "Управляйте аккаунтом, открывайте игровые возможности и следите за прогрессом.\n\n"
             "🐝 Чем бы вы хотели заняться?", keyboard(*rows))
