@@ -112,7 +112,7 @@ class PassPayments:
             navigation.append(pb("›", f"{prefix}:{offset + 8}"))
         if navigation:
             rows.append(navigation)
-        rows.append([back() if admin else back("Магазин", "shop")])
+        rows.append([InlineKeyboardButton(text="‹ Админ-панель", callback_data="manage:home") if admin else back("Магазин", "shop")])
         title = "🛡 <b>Заказы</b>" if admin else "🧾 <b>Мои покупки</b>"
         await self.display(message, f"{title}\n\nСтраница {offset // 8 + 1}"
                            + ("" if orders else "\n\nПокупок пока нет."), rows, edit=edit)
