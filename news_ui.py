@@ -5,6 +5,7 @@ from aiogram.enums import ChatType
 from aiogram.types import Message, InlineKeyboardButton
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from menu import keyboard, back, show_panel
+from html import escape
 
 class NewsUI:
     def __init__(self,store,admin,source,documents,privacy,enabled):
@@ -43,7 +44,7 @@ class NewsUI:
               "Новые публичные посты Michael Swarm будут приходить в этот личный чат. "
               "Частота зависит от публикаций. Подписка добровольная; отписаться можно в любой момент.\n\n"
               f"Статус: <b>{'подписаны' if on else 'не подписаны'}</b>\n"
-              f'<a href="{self.privacy}">Политика конфиденциальности</a>')
+              f'<a href="{escape(self.privacy,quote=True)}">Политика конфиденциальности</a>')
         rows=[]
         if on:
             rows.append([InlineKeyboardButton(text="Отписаться",callback_data="news:off")])
@@ -60,7 +61,7 @@ class NewsUI:
               f"Источник: {'@'+self.handle if self.handle else 'не подтверждён'}\n"
               f"Подписчики: <b>{counts.get('sub',0)}</b>\n\n"
               f"<b>Доставка · последние 30 дней</b>\nВ очереди: {counts.get('queued',0)}\n"
-              f"Отправлено: {counts.get('sent',0)}\nНе подтверждено: {counts.get('unknown',0)}\n\n"
+              f"Отправлено: {counts.get('sent',0)}\nОшибки: {counts.get('failed',0)}\nНе подтверждено: {counts.get('unknown',0)}\n\n"
               "Пауза останавливает очередь и приём новых постов.")
         rows=[[InlineKeyboardButton(text="Возобновить AUTO" if self.store.paused() else "Приостановить",callback_data="news:resume" if self.store.paused() else "news:pause")],
               [InlineKeyboardButton(text="Обновить",callback_data="news:admin")],
