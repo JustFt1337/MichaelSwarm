@@ -194,6 +194,7 @@ class PassPayments:
         await self.display(message, text, [
             [InlineKeyboardButton(text="Открыть группу Roblox", url=f"https://www.roblox.com/communities/{self.group_id}")],
             [pb(f"Принимаю · {price_label(amount, self.price, percent)}", f"confirm:{amount}:{subject}", "primary")],
+            *([[InlineKeyboardButton(text="🏷 Промокоды и ключи", callback_data="promo:home")]] if self.promo_enabled else []),
             [back("Магазин", "shop")]], edit=True)
 
     async def invoice(self, message, owner, price, subject):
