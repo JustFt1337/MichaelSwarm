@@ -185,10 +185,34 @@ class PromoMixin:
         with self.connect(write=True) as db:
             for row in db.execute("SELECT * FROM promo_codes WHERE pair IS NOT NULL").fetchall():
                 item = self._promo_read(row)
-                if item["owner"] == str(owner) and self._promo_usable(db,item):
-                    # Do not make a deleted attribution available to another person.
-                    item.update(owner=None,subject=None,revoked=True)
-                    self._promo_save(db,item,row[1])
+                if item["owner"] != str(owner):
+                    continue
+                order = self._get(db,item["order"]) if item["order"] else None
+                if item["kind"] == "free-ms" and item["order"]:
+                    continue
+                if order and order["state"] not in {"invoice","cancelled"}:
+                    continue
+                if order and order["state"] == "invoice" and order["expires"] > self.clock():
+                    continue
+                # Revoke and remove unused attribution, including expired/revoked codes.
+                item.update(owner=None,subject=None,revoked=True)
+                self._promo_save(db,item,row[1])
+
+    def prune_promos(self):
+        """Remove old unused/revoked keys without deleting transaction evidence."""
+        with self.connect(write=True) as db:
+            for row in db.execute("SELECT * FROM promo_codes").fetchall():
+                item = self._promo_read(row)
+                if item["expires"] > self.clock()-30*86400:
+                    continue
+                order = self._get(db,item["order"]) if item["order"] else None
+                if item["kind"] == "free-ms" and item["order"]:
+                    continue
+                if order and order["state"] not in {"invoice","cancelled"}:
+                    continue
+                if order and order["state"] == "invoice" and order["expires"] > self.clock():
+                    continue
+                db.execute("DELETE FROM promo_codes WHERE id=?",(item["id"],))
 
     def promo_summary(self):
         with self.connect() as db:
