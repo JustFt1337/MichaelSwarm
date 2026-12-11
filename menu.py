@@ -40,7 +40,7 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
     buy_label = price_label(live_price, base_price or live_price, discount_percent) if live_price else ""
     if promo_applied:
         price_text = price_text.replace("По приглашению:", "По промокоду:")
-    promo_rows = [[InlineKeyboardButton(text="🔑 Активировать код", callback_data="promo:home")]] if promo_enabled else []
+    promo_rows = [[InlineKeyboardButton(text="🏷 Промокоды и ключи", callback_data="promo:home")]] if promo_enabled else []
     if name == "welcome":
         return ("🌟 <b>Добро пожаловать в официального бота Michael Swarm!</b>\n\n"
                 "Это официальный бот игрового проекта. Привяжите аккаунт Roblox, "
