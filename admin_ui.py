@@ -148,7 +148,7 @@ class AdminUI:
                              f"Срок: {days} дн. · {percent}% скидки\nID: <code>{oid}</code>\n"
                              "Сохраните ключ сейчас: повторно он не показывается. "
                              "Не публикуйте одноразовый ключ в открытом чате.",
-                             parse_mode="HTML",protect_content=True,
+                             parse_mode="HTML",
                              reply_markup=keyboard([cb("К списку ключей","keys")]))
 
     async def redeem(self,message,owner,code):
@@ -199,7 +199,7 @@ class AdminUI:
             await message.answer("Не удалось проверить Roblox. Ключ не использован; попробуйте позже.")
             return
         if kind == "sale-ms":
-            await message.answer(f"✅ Промокод закреплён: скидка {percent}%. Применяется самая выгодная скидка; скидки не суммируются.",
+            await message.answer(f"✅ Промокод закреплён: скидка {percent}%. Применяется самая выгодная скидка; скидки не суммируются. При покупке по промокоду реферальный зачёт не начисляется; при равной цене приоритет у реферала.",
                                  reply_markup=keyboard([button("Магазин","shop","primary")]))
         else:
             await self.payments.deliver(message.bot,oid)
@@ -256,7 +256,7 @@ class AdminUI:
             await query.answer()
             text = ("🔑 <b>Активировать код</b>\n\nОтправьте команду /redeem КОД в этот личный чат. "
                     "Ключ закрепляется за исходной парой аккаунтов. Скидки не суммируются; "
-                    "при равной цене приоритет у реферала. Бесплатный ключ не считается оплатой.\n\n"
+                    "при равной цене приоритет у реферала. Покупка по промокоду не засчитывается рефереру. Бесплатный ключ не считается оплатой.\n\n"
                     +link("Условия",self.terms)+" · "+link("Конфиденциальность",self.privacy)
                     if self.promo_enabled else "Активация ключей пока закрыта.")
             await self.panel(query.message,text,[[back("Магазин","shop")]],edit=True)
