@@ -322,11 +322,12 @@ class PromoMixin:
     def promo_summary(self):
         with self.connect() as db:
             rows = db.execute("SELECT * FROM promo_codes").fetchall()
-            counts = {"total":0,"available":0,"bound":0,"used":0,"campaigns":0}
+            counts = {"total":0,"available":0,"bound":0,"used":0,"campaigns":0,"campaigns_active":0}
             for row in rows:
                 item = self._promo_read(row)
                 if item["kind"]=="campaign-ms":
                     counts["campaigns"]+=1
+                    counts["campaigns_active"]+=int(self._campaign_open(db,item))
                     continue
                 if item.get("campaign"):
                     continue
