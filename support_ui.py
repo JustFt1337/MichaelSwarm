@@ -129,7 +129,7 @@ class SupportUI:
                      sb("Все", f"{prefix}:all:0")])
         if not admin:
             rows.append([sb("Создать обращение", "new", "primary")])
-        rows.append([back()])
+        rows.append([InlineKeyboardButton(text="‹ Админ-панель", callback_data="manage:home") if admin else back()])
         await self.display(message, text, rows, edit=edit)
 
     async def detail(self, message, owner, ticket, *, admin=False, index=None, edit=False):
