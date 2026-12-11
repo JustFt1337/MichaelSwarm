@@ -15,7 +15,7 @@ Telegram-бот [@MichaelSwarm_game](https://t.me/MichaelSwarm_game) для пр
 | `ROBLOX_GROUP_ID` | `329331769` |
 | `ADMIN_TELEGRAM_ID` | Числовой Telegram ID администратора. Без него `/approve` выключен; в песочнице обязателен ID из песочницы |
 | `ROBLOX_OAUTH_CLIENT_ID`, `ROBLOX_OAUTH_CLIENT_SECRET` | Данные одного OAuth-приложения из Creator Dashboard |
-| `ROBLOX_OAUTH_REDIRECT_URI` | `https://bot-1796837961-2221-justft.bothost.tech/roblox/callback` |
+| `ROBLOX_OAUTH_REDIRECT_URI` | `https://auth.michaelswarm.site/roblox/callback` |
 | `PORT` | Внутренний HTTP-порт домена, по умолчанию `8080` |
 | **`DATA_ENCRYPTION_KEY`** | Обязателен при OAuth, `STARS_MODE=test` или включённой системе обращений. Сгенерируй один раз, сохрани отдельно от БД; для песочницы используй другой ключ |
 | **`PRIVACY_URL`, `TERMS_URL`** | Публичные HTTPS URL документов, по умолчанию публичные страницы Markdown на GitHub из `.env.example`; без редиректа, query и fragment |
@@ -26,7 +26,7 @@ Telegram-бот [@MichaelSwarm_game](https://t.me/MichaelSwarm_game) для пр
 | `PASS_PRICE_STARS` | Целая цена 1–10000 Stars; обязательна при `on` |
 | `PASS_SALES_APPROVED` | `0` по умолчанию; `1` только после подтверждения допустимости и публикации документов |
 
-4. На Bothost направь публичный HTTPS-домен на `PORT`. В Creator Dashboard открой приложение именно с указанным Client ID, укажи этот Redirect URL посимвольно и выбери **только** `openid`, `profile`. Для `Redirect URI is invalid` сверь приложение, домен, `/roblox/callback`, отсутствие слэша в конце и перезапусти бота, чтобы обновить кнопку входа. Все три OAuth-переменные либо заданы, либо отсутствуют; без них `/approve` продолжает работать, но привязка недоступна.
+4. На Bothost направь публичный HTTPS-домен на `PORT`. Публичный OAuth callback проекта — `https://auth.michaelswarm.site/roblox/callback` через Cloudflare Worker. [Настройка и смена OAuth-приложения](docs/oauth-cloudflare.md). В Creator Dashboard открой приложение именно с указанным Client ID, укажи этот Redirect URL посимвольно и выбери **только** `openid`, `profile`. Для `Redirect URI is invalid` сверь приложение, домен, `/roblox/callback`, отсутствие слэша в конце и перезапусти бота, чтобы обновить кнопку входа. Все три OAuth-переменные либо заданы, либо отсутствуют; без них `/approve` продолжает работать, но привязка недоступна.
 5. Документы должны возвращать `200` с HTML. Публичные страницы `privacy.md` и `terms.md` в [юридическом репозитории](https://github.com/JustFt1337/MichaelSwarm-legal) используются по умолчанию. Если в Bothost остались переменные со старыми адресами `github.io`, убери их или замени адресами из `.env.example`: заданные переменные имеют приоритет. Перед новым входом бот проверяет доступность обеих страниц. Если проверка не проходит, ссылки всё равно можно открыть через «Помощь»; просмотр профиля и удаление данных работают независимо. После согласованной миграции нажми «Сохранить и пересобрать». Проверь `/start`, `GET /` (`200 OK`) и `GET /roblox/callback` без параметров (ожидаемый `400`, не `404/502`). Для настройки хранилища не используй ссылки с реальными OAuth-кодами.
 
 ### Redesign V2.2: интерфейс Telegram
