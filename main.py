@@ -35,6 +35,7 @@ from pass_payments import PassPayments
 from pass_access import PassAccess
 from referrals import Referrals, ReferralError
 from referral_ui import ReferralUI
+from admin_ui import AdminUI
 
 logger = logging.getLogger(__name__)
 
@@ -98,27 +99,31 @@ def configuration_report():
                    "ROBLOX_OAUTH_REDIRECT_URI")
     oauth_partial = any(present(name) for name in oauth_names)
     support = os.environ.get("SUPPORT_TICKETS_ENABLED", "0").strip() == "1"
+    promo = os.environ.get("PROMO_REDEMPTION_ENABLED", "0").strip() == "1"
     required_names = {"BOT_TOKEN", "ROBLOX_GROUP_ID"}
     if sandbox:
         required_names.update({"ADMIN_TELEGRAM_ID", KEY_ENV})
     else:
         required_names.add("ROBLOX_API_KEY")
-        if live or oauth_partial or Path("data/account_links.sqlite3").exists():
+        if live or promo or oauth_partial or Path("data/account_links.sqlite3").exists():
             required_names.update(oauth_names)
             required_names.add(KEY_ENV)
-        if support or live:
+        if support or live or promo:
             required_names.add("ADMIN_TELEGRAM_ID")
             required_names.add(KEY_ENV)
         if Path("data/support.sqlite3").exists() or Path("data/stars_live.sqlite3").exists() or Path("data/referrals.sqlite3").exists():
             required_names.add(KEY_ENV)
         if live:
             required_names.update({"PASS_PRICE_STARS", "PASS_SALES_APPROVED"})
+        if promo:
+            required_names.add("PROMO_CODES_APPROVED")
     known = required_names | set(oauth_names) | {
         "ADMIN_TELEGRAM_ID", KEY_ENV, "PORT", "PRIVACY_URL", "TERMS_URL",
         "PROFILE_CACHE_SECONDS", "APP_LOG_LEVEL", "STARS_MODE",
         "SUPPORT_TICKETS_ENABLED", "PROFILE_WIDGETS_ENABLED",
         "PASS_PRICE_STARS", "PASS_SALES_APPROVED", "ROBLOX_API_KEY",
         "PRIVATE_CHAT_ID", "PRIVATE_CHAT_ENABLED", "REFERRALS_ENABLED", "REFERRAL_DISCOUNT_PERCENT",
+        "PROMO_REDEMPTION_ENABLED", "PROMO_CODES_APPROVED",
     }
     missing = sorted(name for name in required_names if not present(name))
     optional = sorted(name for name in known - required_names if not present(name))
@@ -190,9 +195,15 @@ async def main():
     links = oauth[0] if oauth else None
     if live and not links:
         raise SystemExit("Для продажи проходки нужна настроенная привязка Roblox.")
+    promo_flag = os.environ.get("PROMO_REDEMPTION_ENABLED", "0").strip()
+    if promo_flag not in {"0", "1"}:
+        raise SystemExit("PROMO_REDEMPTION_ENABLED: 0 или 1.")
+    promo_enabled = not sandbox and promo_flag == "1"
+    if promo_enabled and (os.environ.get("PROMO_CODES_APPROVED", "0") != "1" or not links or not admin_id):
+        raise SystemExit("Для активации ключей нужны документы, разрешение платформы (PROMO_CODES_APPROVED=1), OAuth и администратор.")
     live_path = Path("data/stars_live.sqlite3")
     live_orders = (PassOrders(live_path, key=data_key())
-                   if not sandbox and (live or live_path.exists()) else None)
+                   if not sandbox and (live or promo_enabled or (admin_id and links is not None) or live_path.exists()) else None)
     if live_orders:
         live_orders.recover_interrupted()
     ref_flag = os.environ.get("REFERRALS_ENABLED", "0").strip()
@@ -246,7 +257,7 @@ async def main():
         payments = (PassPayments(live_orders, links, roblox, approve_lock, documents,
                                  admin_id, group_id, privacy, terms, enabled=live, price=price,
                                  access=access, referrals=referral_store if referral_enabled else None,
-                                 discount=discount)
+                                 discount=discount, promo_enabled=promo_enabled)
                     if live_orders else None)
         referral_ui = (ReferralUI(referral_store, live_orders, links, access, payments, documents,
                                   privacy, terms, discount) if referral_enabled else None)
@@ -256,12 +267,18 @@ async def main():
             @dp.callback_query(F.data.startswith("ref:"))
             async def referrals_closed(query: CallbackQuery):
                 await query.answer("Реферальная программа пока закрыта.", show_alert=True)
+        admin_ui = AdminUI(admin_id, links, tickets, live_orders, referral_store, payments, access, documents,
+                           privacy, terms, mode, support_enabled=support_ui is not None,
+                           promo_enabled=promo_enabled)
+        if not sandbox:
+            admin_ui.register(dp)
         actions = Actions()
 
         async def maintenance():
             tick = 0
             while True:
                 actions.prune()
+                admin_ui.prune()
                 profiles.prune()
                 if support_ui:
                     support_ui.prune()
@@ -279,6 +296,8 @@ async def main():
                             tickets.prune()
                         if live_orders:
                             live_orders.prune()
+                            if tick % 60 == 0:
+                                live_orders.prune_promos()
                         if referral_store:
                             referral_store.prune()
                     except (StorageError, sqlite3.Error):
@@ -295,6 +314,9 @@ async def main():
                 tickets.delete_user(owner)
             if live_orders:
                 live_orders.delete_unpaid(owner)
+                if everything:
+                    live_orders.delete_unused_promos(owner)
+            admin_ui.cancel(owner)
             if referral_store and everything:
                 referral_store.delete_user(owner)
             if referral_ui:
@@ -331,14 +353,17 @@ async def main():
                     avatar_data = await compact_avatar(session, profile.avatar)
                 if links.linked_roblox(telegram_id) != linked:
                     return  # Deleted or relinked during the request.
-            quoted_price = payments.quote(telegram_id, linked)[0] if live and payments else None
+            quoted_price, _, applied_promo, applied_discount = (payments.quote_details(telegram_id, linked)
+                if live and payments else (None, None, None, 0))
             try:
                 await show_screen(message, name, edit=edit, linked=linked, profile=profile,
                                   test_checkout=may_test(telegram_id),
                                   privacy=privacy, terms=terms, avatar_data=avatar_data, widgets_enabled=widgets_enabled,
                                   support_enabled=support_ui is not None,
                                   live_price=quoted_price, orders_enabled=payments is not None,
-                                  referral_enabled=referral_enabled, base_price=price if live else None, discount_percent=discount,
+                                  referral_enabled=referral_enabled, base_price=price if live else None, discount_percent=applied_discount,
+                                  promo_enabled=promo_enabled, promo_applied=bool(applied_promo),
+                                  admin_panel=not sandbox,
                                   reward_available=bool(referral_enabled and linked and payments.reward_available(telegram_id, linked)),
                                   member=member, access_checked=access_checked,
                                   is_admin=bool(admin_id) and str(telegram_id) == admin_id)
@@ -389,7 +414,7 @@ async def main():
                         "хранится до 180 дней с последней реферальной активности или до удаления. "
                         "Сведения в уже оформленных заказах сохраняются."
                         if referral_store and referral_store.has_user(owner) else "")
-            return ("<b>Мои данные</b>\n\n" + status + test + support + purchase_data + ref_data + "\n\nНезавершённый вход — до 10 минут в памяти. "
+            return ("<b>Мои данные</b>\n\n" + status + test + support + purchase_data + ref_data + ("\nНеиспользованные привязки промокодов можно удалить. Использованные ключи и промокоды сохраняются с заказом." if live_orders else "") + "\n\nНезавершённый вход — до 10 минут в памяти. "
                     "Профиль — только в памяти; OAuth-токены не сохраняются. "
                     "Чат, Roblox и копии хостинга управляются отдельно.")
 
@@ -400,7 +425,7 @@ async def main():
         DELETE_TEXT = ("<b>Удалить мои данные?</b>\n\nБот удалит твою привязку, обращения в поддержку, временные данные и, "
                        "в песочнице, твои тестовые счета. Это не удаляет переписку Telegram, "
                        "данные Roblox или уже созданные резервные копии. "
-                       "Реферальная запись и неиспользованные приглашения удаляются. Реальные заказы и начисленные награды "
+                       "Реферальная запись, неиспользованные приглашения и незадействованные привязки ключей удаляются. Реальные заказы, активации и начисленные награды "
                        "могут сохраняться для исполнения, возвратов и учёта.")
 
         @dp.message(CommandStart())
@@ -493,6 +518,7 @@ async def main():
                 return
             action = query.data[3:]
             telegram_id = query.from_user.id
+            admin_ui.cancel(telegram_id)
             if support_ui:
                 support_ui.cancel(telegram_id)
             if action == "invoice" and not may_test(telegram_id):

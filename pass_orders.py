@@ -3,6 +3,7 @@ import secrets
 import time
 
 from storage import EncryptedDB, StorageError
+from promo_codes import PromoMixin
 
 CURRENCY = "XTR"
 INVOICE_TTL = 900
@@ -17,7 +18,7 @@ class OrderError(Exception):
     pass
 
 
-class PassOrders(EncryptedDB):
+class PassOrders(PromoMixin, EncryptedDB):
     def __init__(self, path, *, key, clock=time.time):
         super().__init__(path, key, "stars_live_v1", "live_orders", SCHEMA)
         self.clock = clock
@@ -29,6 +30,7 @@ class PassOrders(EncryptedDB):
             if "referrer" not in {row[1] for row in db.execute("PRAGMA table_info(records)")}:
                 db.execute("ALTER TABLE records ADD COLUMN referrer BLOB")
             db.execute("CREATE INDEX IF NOT EXISTS pass_referrer ON records(referrer,state)")
+            self.init_promos(db)
 
     def _index(self, name, value):
         return self.crypto.index(name, value)
@@ -181,13 +183,16 @@ class PassOrders(EncryptedDB):
                     item["state"] = "review"
                     self._save(db, item)
                     return None
+            elif item.get("kind") == "activation":
+                if not self._valid_activation(db,item):
+                    return None
             elif not item["charge"]:
                 return None
             item["state"] = "delivering"
             self._save(db, item)
             return item
 
-    def create(self, owner, roblox, amount, *, referrer=None, prefer_reward=False):
+    def create(self, owner, roblox, amount, *, referrer=None, prefer_reward=False, promo_id=None, base_price=None):
         if not isinstance(amount, int) or not 1 <= amount <= 10000:
             raise OrderError("Некорректная цена.")
         now = self.clock()
@@ -201,10 +206,14 @@ class PassOrders(EncryptedDB):
                     raise OrderError("Недействительное приглашение.")
                 referrer = [str(v) for v in referrer]
             oid = secrets.token_hex(12)
+            if promo_id:
+                if referrer is not None:
+                    raise OrderError("Скидки не суммируются.")
+                self._reserve_discount(db,owner,roblox,promo_id,amount,base_price,oid)
             self._save(db, {"id": oid, "owner": str(owner), "roblox": str(roblox),
                             "amount": amount, "currency": CURRENCY, "expires": now + INVOICE_TTL,
                             "checkout": None, "charge": None, "state": "invoice",
-                            "created": now, "kind": "purchase", "referrer": referrer}, new=True)
+                            "created": now, "kind": "purchase", "referrer": referrer, "promo_id": promo_id}, new=True)
             return oid
 
     def authorize(self, oid, owner, roblox, currency, amount, query_id, *, prefer_reward=False):
@@ -270,10 +279,12 @@ class PassOrders(EncryptedDB):
             item = self._get(db, oid)
             if not item or item["state"] not in expected:
                 return None
-            if item.get("kind") == "reward":
+            if item.get("kind") in {"reward", "activation"}:
                 if state in {"refunding", "refund_review", "refunded", "paid"}:
                     return None
-                if state == "granted" and item["state"] != "delivering" and len(self._qualifying(db, item["owner"], item["roblox"])) < 2:
+                if item.get("kind") == "activation" and state == "granted" and not self._valid_activation(db,item):
+                    return None
+                if item.get("kind") == "reward" and state == "granted" and item["state"] != "delivering" and len(self._qualifying(db, item["owner"], item["roblox"])) < 2:
                     return None
             item["state"] = state
             self._save(db, item)
