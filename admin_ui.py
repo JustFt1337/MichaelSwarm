@@ -62,9 +62,10 @@ class AdminUI:
                 raise
 
     def stats(self):
-        parts = [f"Оплата: <b>{self.mode.upper()}</b>",
+        parts = ["<b>⚙ Система</b>", f"Оплата: <b>{self.mode.upper()}</b>",
                  "Активация ключей: " + ("включена" if self.promo_enabled else "выключена"),
                  "Закрытый чат: " + ("подключён" if self.access.chat_id is not None else "не подключён")]
+        parts.append("\n<b>👥 Пользователи</b>")
         if self.links:
             with self.links.connect() as db:
                 count = db.execute("SELECT COUNT(*) FROM records WHERE expires>?",(int(self.links.wall()),)).fetchone()[0]
@@ -73,11 +74,11 @@ class AdminUI:
             with self.tickets.connect() as db:
                 count = db.execute("SELECT COUNT(*) FROM records WHERE closed=0 AND updated>?",
                                    (self.tickets.clock()-30*86400,)).fetchone()[0]
-            parts.append(f"Открытые обращения: <b>{count}</b>")
+            parts.append(f"\n<b>💬 Поддержка</b>\nОткрытые обращения: <b>{count}</b>")
         if self.referrals:
             with self.referrals.connect() as db:
                 count = db.execute("SELECT COUNT(*) FROM records WHERE expires>?",(self.referrals.clock(),)).fetchone()[0]
-            parts.append(f"Активные реферальные записи: <b>{count}</b>")
+            parts.append(f"Реферальные записи: <b>{count}</b>")
         if self.orders:
             paid = refunds = delivered = review = free = 0
             with self.orders.connect() as db:
@@ -92,11 +93,11 @@ class AdminUI:
                         free += int(item.get("kind") in {"activation","reward"})
                     review += int(item["state"] in {"review","refund_review","authorized","refunding","delivering"})
             counts = self.orders.promo_summary()
-            parts.extend([f"Выдано по заказам: <b>{delivered}</b> (бесплатно: {free})",
+            parts.extend([f"\n<b>⭐ Заказы и платежи</b>\nВыдано по заказам: <b>{delivered}</b> (бесплатно: {free})",
                           f"Требуют внимания: <b>{review}</b>",
                           f"Учтённые платежи: <b>{paid} ⭐</b>",
                           f"Подтверждённые возвраты: {refunds} ⭐",
-                          f"Ключей: {counts['total']} · свободных: {counts['available']} · промокодов: {counts['campaigns']}"])
+                          f"\n<b>🔑 Коды</b>\nКлючи: {counts['total']} · свободно: {counts['available']}\nПромокоды: {counts['campaigns']}"])
         return "\n".join(parts)
 
     async def home(self,message,owner,*,edit=False):
@@ -112,9 +113,9 @@ class AdminUI:
             rows.append(tools)
         if self.orders:
             rows.append([cb("🔑 Ключи и промокоды","keys","primary")])
-        rows.extend([[cb("📢 Рассылки","news"),cb("🔄 Обновить","home")],[back()]])
+        rows.extend([[InlineKeyboardButton(text="📢 Рассылки",callback_data="news:admin"),cb("🔄 Обновить","home")],[back()]])
         await self.panel(message,"🛡 <b>Админ-панель</b>\n\n"+self.stats()+
-                         "\n\nСтатистика локальной базы, не баланс Telegram и не полный список участников группы.",rows,edit=edit)
+                         "\n\n<i>Локальная статистика · не баланс Stars</i>",rows,edit=edit)
 
     async def keys(self,message,offset=0,*,edit=False):
         records,more = self.orders.promo_list(offset)
