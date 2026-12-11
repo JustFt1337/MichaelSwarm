@@ -15,23 +15,53 @@ from account_link import ID_PATTERN, OAUTH_BASE, OAUTH_PATH, TICKET_PATTERN
 ISSUER = "https://apis.roblox.com/oauth/"
 
 
+PAGE_CSS = """
+:root{color-scheme:dark;--gold:#ffd66b;--muted:#acb2bf;--panel:#1b1e26}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;
+font:16px/1.55 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+color:#f6f6f4;background:radial-gradient(ellipse at 50% 0,#383020 0,#11131a 50%,#101117 100%)}
+main{width:100%;max-width:460px;padding:32px 26px;border:1px solid #ffffff18;
+background:var(--panel);border-radius:24px;box-shadow:0 20px 64px #0006;text-align:center}
+.brand{display:flex;justify-content:center;align-items:center;gap:9px;
+font-weight:800;letter-spacing:.1em;font-size:13px;color:var(--gold);margin-bottom:30px}
+.mark{font-size:25px;letter-spacing:0}
+.icon{display:grid;place-items:center;margin:0 auto 20px;width:72px;height:72px;
+font-size:36px;border:1px solid #ffffff20;border-radius:22px;background:#313540;color:var(--gold)}
+.success .icon{color:#8fe8b4;background:#213d31}
+h1{font-size:clamp(23px,6vw,30px);line-height:1.2;margin:0 0 14px}
+p{margin:0 0 18px;color:var(--muted);overflow-wrap:anywhere}
+a{display:block;border-radius:13px;background:var(--gold);color:#17130b;
+text-decoration:none;font-weight:750;padding:13px 16px;margin-top:22px}
+a:focus-visible{outline:3px solid white;outline-offset:4px}
+.hint{font-size:13px;margin:15px 0 0}
+footer{border-top:1px solid #ffffff12;margin-top:28px;padding-top:18px;
+font-size:12px;color:var(--muted)}
+"""
+
+
 def page(text, *, status=200, link=None):
-    body = '<!doctype html><html lang="ru"><meta charset="utf-8">'
+    body = '<!doctype html><html lang="ru"><head><meta charset="utf-8">'
     body += '<meta name="viewport" content="width=device-width, initial-scale=1">'
-    body += '<title>Привязка Roblox</title>'
+    body += '<title>Michael Swarm · Привязка Roblox</title>'
     if link:
         # Navigate only after the existing verified, owner-bound ticket was issued.
-        # Retain a visible link if the browser blocks automatic app navigation.
         body += f'<meta http-equiv="refresh" content="1;url={html.escape(link, quote=True)}">'
+    body += f'<style>{PAGE_CSS}</style></head><body>'
+    body += '<main class="success">' if link else '<main class="error">'
+    body += '<div class="brand"><span class="mark" aria-hidden="true">🐝</span>MICHAEL SWARM</div>'
+    body += '<div class="icon" aria-hidden="true">✓</div>' if link else '<div class="icon" aria-hidden="true">!</div>'
+    body += '<h1>Вход в Roblox выполнен</h1>' if link else '<h1>Не удалось завершить вход</h1>'
     body += f'<p>{html.escape(text)}</p>'
     if link:
-        body += f'<p><a href="{html.escape(link, quote=True)}" rel="noreferrer">Вернуться в Telegram</a></p>'
+        body += f'<a href="{html.escape(link, quote=True)}" rel="noreferrer">Вернуться в Telegram →</a>'
+        body += '<p class="hint">Если переход не произошёл автоматически, нажмите кнопку.</p>'
+    body += '<footer>Безопасная привязка аккаунта · Roblox OAuth 2.0</footer></main></body></html>'
     return web.Response(text=body, content_type="text/html", status=status, headers={
         "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
-        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         "X-Content-Type-Options": "nosniff", "X-Robots-Tag": "noindex, nofollow",
     })
-
 
 class OAuthError(Exception):
     def __init__(self, status=0):
