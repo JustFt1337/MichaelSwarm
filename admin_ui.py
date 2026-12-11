@@ -234,7 +234,7 @@ class AdminUI:
             await message.answer("Не удалось проверить Roblox. Ключ не использован; попробуйте позже.")
             return
         if kind == "sale-ms":
-            await message.answer(f"✅ Промокод закреплён: скидка {percent}%. Применяется самая выгодная скидка; скидки не суммируются. При покупке по промокоду реферальный зачёт не начисляется; при равной цене приоритет у реферала.",
+            await message.answer(f"✅ Промокод {code} применён: скидка {percent}%. Применяется самая выгодная скидка; скидки не суммируются. При покупке по промокоду реферальный зачёт не начисляется; при равной цене приоритет у реферала.",
                                  reply_markup=keyboard([button("Купить проходку","pass","primary")],[InlineKeyboardButton(text="Убрать промокод",callback_data="promo:remove")]))
         else:
             await self.payments.deliver(message.bot,oid)
@@ -295,6 +295,11 @@ class AdminUI:
             except (StorageError,sqlite3.Error):
                 await message.answer("Не удалось выполнить действие. Проверьте покупки или список ключей.")
 
+        @dp.message(Command("cancel"),lambda message: bool(message.from_user and message.from_user.id in self.inputs))
+        async def cancel_input(message):
+            self.cancel(message.from_user.id)
+            await message.answer("Ввод отменён.",reply_markup=keyboard([back("Магазин","shop")]))
+
         @dp.message(Command("redeem"))
         async def redeem_command(message,command):
             if not message.from_user or not private(message,message.from_user.id):
@@ -343,7 +348,8 @@ class AdminUI:
                   "Бесплатный ключ не является оплатой.\n\n"+link("Условия",self.terms)+" · "+link("Конфиденциальность",self.privacy))
             rows=[[InlineKeyboardButton(text="Ввести код",callback_data="promo:input",style="primary")]]
             if percent:
-                text+=f"\n\nАктивный промокод: −{percent}%"
+                name=self.orders.promo_name(owner,subject) or "скидка"
+                text+=f"\n\nАктивный промокод: <b>{escape(name)}</b> · −{percent}%"
                 rows.append([InlineKeyboardButton(text="Убрать промокод",callback_data="promo:remove")])
             await self.panel(query.message,text,[*rows,[back("Магазин","shop")]],edit=True)
 
@@ -355,6 +361,7 @@ class AdminUI:
                 return
             await query.answer()
             action = query.data[7:]
+            self.cancel(owner)
             try:
                 if action == "home":
                     await self.home(message,owner,edit=True)
