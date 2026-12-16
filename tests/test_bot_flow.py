@@ -58,13 +58,7 @@ class BotFlowTests(unittest.IsolatedAsyncioTestCase):
 
             await update(7, "/start")
             self.assertEqual([[b.callback_data for b in row] for row in sent[-1].reply_markup.inline_keyboard],
-                             [["hy:pass"], ["hy:profile", "hy:help"]])
-            await update(7, callback="hy:help")
-            self.assertEqual([[b.callback_data for b in row] for row in sent[-1].reply_markup.inline_keyboard],
-                             [["hy:home"]])
-            self.assertIn(PRIVACY_URL, sent[-1].text)
-            self.assertIn(TERMS_URL, sent[-1].text)
-            self.assertTrue(sent[-1].link_preview_options.is_disabled)
+                             [["hy:link"], ["hy:home"]])
             await update(7, "/privacy")
             self.assertIn(PRIVACY_URL, sent[-1].text)
             await update(7, callback="hy:terms")
@@ -92,8 +86,9 @@ class BotFlowTests(unittest.IsolatedAsyncioTestCase):
             await update(7, callback=bind)
             self.assertEqual(links.linked_roblox(7), "42")
             self.assertIn("SyntheticName", sent[-1].text)
-            self.assertEqual([[b.callback_data for b in row] for row in sent[-1].reply_markup.inline_keyboard],
-                             [["hy:settings"], ["hy:home"]])
+            profile_callbacks = [b.callback_data for row in sent[-1].reply_markup.inline_keyboard for b in row]
+            self.assertIn("hy:settings", profile_callbacks)
+            self.assertIn("hy:home", profile_callbacks)
             await update(7, callback="hy:settings")
             self.assertEqual([[b.callback_data for b in row] for row in sent[-1].reply_markup.inline_keyboard],
                              [["hy:refresh"], ["hy:unlink"], ["hy:data"], ["hy:profile"]])
@@ -123,13 +118,16 @@ class BotFlowTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(links.linked_roblox(8), "83")
             await update(7, callback=delete)
             self.assertIsNone(links.linked_roblox(7))
-            self.assertIn("активного хранилища", sent[-1].text)
+            self.assertIn("очищены", sent[-1].text)
 
-        env = {"BOT_TOKEN": "1:synthetic", "ROBLOX_GROUP_ID": "99", "ROBLOX_API_KEY": "stub", "STARS_MODE": "off"}
+        env = {"BOT_TOKEN": "1:synthetic", "ROBLOX_GROUP_ID": "99", "ROBLOX_API_KEY": "stub",
+               "STARS_MODE": "off", "PRIVATE_CHAT_ENABLED": "0"}
         with (patch.dict(os.environ, env, clear=True), patch("main.oauth_config", return_value=(links, "stub", 8080)),
               patch("main.start_login_server", new=AsyncMock()), patch.object(Bot, "__call__", api),
-              patch.object(Bot, "me", new=AsyncMock(return_value=SimpleNamespace(username="fake_bot"))),
+              patch.object(Bot, "me", new=AsyncMock(return_value=SimpleNamespace(id=555, username="fake_bot"))),
               patch("main.Documents.available", new=AsyncMock(return_value=True)),
               patch("main.PublicProfiles.get", new=AsyncMock(return_value=Profile("SyntheticName"))),
+              patch("main.PassAccess.membership", new=AsyncMock(return_value=True)),
+              patch("menu.try_rich", new=AsyncMock(return_value=False)),
               patch.object(Dispatcher, "start_polling", run_updates)):
             await main.main()

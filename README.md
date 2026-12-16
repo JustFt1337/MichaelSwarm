@@ -17,7 +17,7 @@ Telegram-бот [@MichaelSwarm_game](https://t.me/MichaelSwarm_game) для пр
 | `ROBLOX_OAUTH_CLIENT_ID`, `ROBLOX_OAUTH_CLIENT_SECRET` | Данные одного OAuth-приложения из Creator Dashboard |
 | `ROBLOX_OAUTH_REDIRECT_URI` | `https://auth.michaelswarm.site/roblox/callback` |
 | `PORT` | Внутренний HTTP-порт домена, по умолчанию `8080` |
-| **`DATA_ENCRYPTION_KEY`** | Обязателен при OAuth, `STARS_MODE=test` или включённой системе обращений. Сгенерируй один раз, сохрани отдельно от БД; для песочницы используй другой ключ |
+| **`DATA_ENCRYPTION_KEY`** | Обязателен при OAuth, `STARS_MODE=test`, включённой системе обращений или интеграции Konturnaya Karta. Сгенерируй один раз, сохрани отдельно от БД; для песочницы используй другой ключ |
 | **`PRIVACY_URL`, `TERMS_URL`** | Публичные HTTPS URL документов, по умолчанию публичные страницы Markdown на GitHub из `.env.example`; без редиректа, query и fragment |
 | **`PROFILE_CACHE_SECONDS`** | `300` по умолчанию, допустимо `15–900` |
 | **`APP_LOG_LEVEL`** | `WARNING` по умолчанию, также `ERROR` или `OFF` |
@@ -25,6 +25,7 @@ Telegram-бот [@MichaelSwarm_game](https://t.me/MichaelSwarm_game) для пр
 | `STARS_MODE` | `off` по умолчанию; `test` в отдельной песочнице; `on` только после выполнения условий (прежнее `live` также принимается) в [docs/payments.md](docs/payments.md) |
 | `PASS_PRICE_STARS` | Целая цена 1–10000 Stars; обязательна при `on` |
 | `PASS_SALES_APPROVED` | `0` по умолчанию; `1` только после подтверждения допустимости и публикации документов |
+| `KK_INTEGRATION_ENABLED` | `0` по умолчанию; `1` включает серверный HTTP API и Telegram-экран Konturnaya Karta. Нужны `ADMIN_TELEGRAM_ID` и `DATA_ENCRYPTION_KEY`, для привязки Roblox — OAuth. Не включать при `STARS_MODE=test` |
 
 4. На Bothost направь публичный HTTPS-домен на `PORT`. Публичный OAuth callback проекта — `https://auth.michaelswarm.site/roblox/callback` через Cloudflare Worker. [Настройка и смена OAuth-приложения](docs/oauth-cloudflare.md). В Creator Dashboard открой приложение именно с указанным Client ID, укажи этот Redirect URL посимвольно и выбери **только** `openid`, `profile`. Для `Redirect URI is invalid` сверь приложение, домен, `/roblox/callback`, отсутствие слэша в конце и перезапусти бота, чтобы обновить кнопку входа. Все три OAuth-переменные либо заданы, либо отсутствуют; без них `/approve` продолжает работать, но привязка недоступна.
 5. Документы должны возвращать `200` с HTML. Публичные страницы `privacy.md` и `terms.md` в [юридическом репозитории](https://github.com/JustFt1337/MichaelSwarm-legal) используются по умолчанию. Если в Bothost остались переменные со старыми адресами `github.io`, убери их или замени адресами из `.env.example`: заданные переменные имеют приоритет. Перед новым входом бот проверяет доступность обеих страниц. Если проверка не проходит, ссылки всё равно можно открыть через «Помощь»; просмотр профиля и удаление данных работают независимо. После согласованной миграции нажми «Сохранить и пересобрать». Проверь `/start`, `GET /` (`200 OK`) и `GET /roblox/callback` без параметров (ожидаемый `400`, не `404/502`). Для настройки хранилища не используй ссылки с реальными OAuth-кодами.
@@ -40,6 +41,10 @@ Telegram-бот [@MichaelSwarm_game](https://t.me/MichaelSwarm_game) для пр
 ### Реферальная программа
 
 Опциональный раздел «Пригласи друзей»: скидка для приглашённых и бесплатная проходка за две разные подтверждённые покупки с выданным доступом. `REFERRALS_ENABLED=0` по умолчанию, размер скидки `REFERRAL_DISCOUNT_PERCENT=20`. Не включать до разрешения Roblox и публикации актуальных документов. [Правила, настройки и тестирование](docs/referrals.md).
+
+### Konturnaya Karta: лицензии, API-ключи и отчёты
+
+Интеграция «Статистика → Konturnaya Karta» выключена по умолчанию (`KK_INTEGRATION_ENABLED=0`). При включении бот поднимает на `PORT` (`GET /`, `GET /kk/me`, `POST /kk/reports`, `POST /kk/unlink`) и показывает экран в Telegram. Лицензия Konturnaya Karta — отдельная административная запись для Roblox ID, а не пропуск Michael Swarm и не членство в Roblox-группе; она не выдаёт пропуск, а пропуск не нужен для её получения. Администратор управляет ею в личке: `/kk_license grant <roblox_id> <days>`, `/kk_license revoke <roblox_id>`, `/kk_license status <roblox_id>` (дни `1–3650`). API-ключи (`kk_…`) хранятся только как SHA-256-хеши, показываются один раз и привязаны к паре Telegram ID + Roblox ID; перевыпуск отзывает прежний ключ. Отчёты шифруются в `data/kk.sqlite3`, дедуплицируются по паре ключ+`report_id` и доставляются владельцу ключа в личку как JSON-документ с повторными попытками. [Архитектура, контракт, развёртывание и проверка](docs/konturnaya-karta.md).
 
 ### Доступ и закрытый Telegram-чат
 
@@ -68,7 +73,7 @@ Telegram-бот [@MichaelSwarm_game](https://t.me/MichaelSwarm_game) для пр
 
 ## Код и тесты
 
-`account_link.py` и `roblox_login.py` — OAuth/привязка; `roblox_profile.py` — публичные карточки; `privacy.py` — правовые ссылки и одноразовые действия; `storage.py` и `migrate_storage.py` — шифрование и обслуживание; `stars.py` — изолированные тестовые платежи. `game_stats.py` определяет будущий read-only интерфейс, без подключений и данных. Будущий адаптер должен читать только DataStore своего universe с отдельным ограниченным ключом Open Cloud и правом чтения конкретного хранилища; не расширять пользовательские scopes.
+`account_link.py` и `roblox_login.py` — OAuth/привязка и общий HTTP-сервер; `kk_store.py`, `kk_service.py`, `kk_web.py`, `kk_ui.py` — Konturnaya Karta (шифрованное хранилище, права/доставка, API и Telegram UI); `roblox_profile.py` — публичные карточки; `privacy.py` — правовые ссылки и одноразовые действия; `storage.py` и `migrate_storage.py` — шифрование и обслуживание; `stars.py` — изолированные тестовые платежи. `game_stats.py` определяет будущий read-only интерфейс, без подключений и данных. Будущий адаптер должен читать только DataStore своего universe с отдельным ограниченным ключом Open Cloud и правом чтения конкретного хранилища; не расширять пользовательские scopes.
 
 ```sh
 python -m unittest discover -s tests -v

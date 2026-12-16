@@ -31,6 +31,11 @@ class MichaelSwarmMenuTests(unittest.TestCase):
     def test_statistics(self):
         _, markup = screen("stats")
         self.assertEqual(actions(markup), ["hy:stats_game", "hy:stats_macro", "hy:home"])
+        text, _ = screen("stats", kk_enabled=True)
+        self.assertIn("Konturnaya Karta", text)
+        self.assertIn("Michael Swarm", text)
+        self.assertIn("в разработке", text)
+        self.assertNotIn("Оба раздела находятся", text)
         for name in ("stats_game", "stats_macro"):
             text, markup = screen(name)
             self.assertIn("в разработке", text)
