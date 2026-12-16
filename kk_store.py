@@ -30,8 +30,16 @@ SENSITIVE_FIELD_RE = re.compile(
 # These are diagnostic counters, not credential fields. The Karta report uses
 # tracker-table names such as "tokens", "tokenlink" and "dupedtokens"; the
 # broad key-name defense above would otherwise erase the evidence needed for
-# the precision/token hypotheses.
+# the precision/token hypotheses. Only numeric/count-shaped values are exempt.
 SAFE_DIAGNOSTIC_KEYS = frozenset({"tokens", "tokenlink", "dupedtokens"})
+
+
+def _safe_diagnostic_counter(value):
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return True
+    return isinstance(value, str) and re.fullmatch(r"(?:>=)?[0-9]+", value) is not None
 
 SCHEMA = """CREATE TABLE records (
     id TEXT PRIMARY KEY NOT NULL, owner BLOB NOT NULL, kind TEXT NOT NULL,
@@ -66,7 +74,8 @@ def _sanitize(value, depth=0):
         for key, item in value.items():
             if not isinstance(key, str):
                 raise KKError("invalid_report", "Report key is not a string.")
-            if key not in SAFE_DIAGNOSTIC_KEYS and SENSITIVE_FIELD_RE.search(key):
+            safe_counter = key.lower() in SAFE_DIAGNOSTIC_KEYS and _safe_diagnostic_counter(item)
+            if not safe_counter and SENSITIVE_FIELD_RE.search(key):
                 cleaned[key] = REDACTED
             else:
                 cleaned[key] = _sanitize(item, depth + 1)

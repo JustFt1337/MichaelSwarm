@@ -180,6 +180,10 @@ class KKStoreTests(unittest.TestCase):
             "headers": {"Authorization": "Bearer abc", "Cookie": "session=1",
                         "X-Api-Key": "key", "webhook_url": "https://hook"},
             "nested": [{"refresh_token": "refresh-value", "safe": "keep"}],
+            "components": {"tracked_tables": {
+                "tokens": 12, "tokenlink": ">=10",
+                "dupedtokens": "secret-duped-value",
+            }},
         })
         report_id, cleaned = prepare_report(report)
         self.assertEqual(report_id, "A" * 20)
@@ -191,10 +195,14 @@ class KKStoreTests(unittest.TestCase):
         self.assertEqual(cleaned["headers"]["X-Api-Key"], REDACTED)
         self.assertEqual(cleaned["nested"][0]["refresh_token"], REDACTED)
         self.assertEqual(cleaned["nested"][0]["safe"], "keep")
+        self.assertEqual(cleaned["components"]["tracked_tables"]["tokens"], 12)
+        self.assertEqual(cleaned["components"]["tracked_tables"]["tokenlink"], ">=10")
+        self.assertEqual(cleaned["components"]["tracked_tables"]["dupedtokens"], REDACTED)
         self.assertEqual(cleaned["session"], {"id": "session-metadata", "job_id": "job-1"})
         serialized = json.dumps(cleaned)
         for marker in ("secret-token", "camel-token", "client-secret", "secret-password",
-                       "Bearer abc", "session=1", "https://hook", "refresh-value"):
+                       "Bearer abc", "session=1", "https://hook", "refresh-value",
+                       "secret-duped-value"):
             self.assertNotIn(marker, serialized)
         with self.assertRaises(KKError):
             prepare_report({"schema": "wrong", "report_id": "A" * 20})
@@ -341,6 +349,24 @@ class KKDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await service.deliver_due(bot), 1)
         self.assertEqual(len(bot.calls), 2)
         self.assertEqual(reopened.report_counts(7)["delivered"], 1)
+
+    async def test_report_survives_key_rotation_and_telegram_outage(self):
+        self.submit()
+        method = SendDocument(chat_id=7, document="stub")
+        bot = FakeBot([TelegramNetworkError(method, "synthetic network detail")])
+        self.assertEqual(await self.service.deliver_due(bot), 0)
+        self.assertEqual(self.store.report_counts(7)["pending"], 1)
+        self.assertEqual(self.store.report_counts(7)["delivered"], 0)
+
+        replacement, _ = self.service.issue_key(7)
+        self.assertIsNone(self.service.authenticate(self.raw))
+        self.assertIsNotNone(self.service.authenticate(replacement))
+        self.assertEqual(self.store.report_counts(7)["pending"], 1)
+
+        self.now[0] += 3600
+        self.assertEqual(await self.service.deliver_due(bot), 1)
+        self.assertEqual(self.store.report_counts(7)["delivered"], 1)
+        self.assertEqual(len(bot.calls), 2)
 
     async def test_blocked_bot_fails_after_bounded_attempts(self):
         self.submit()
