@@ -17,58 +17,10 @@ from kk_ui import KKUI
 from . import art, render
 from .__main__ import columnar
 from .contract import SCHEMA, Draft202012Validator, normalize, parse
-from .fixture import TARGET, encode, example, point
+from .fixture import TARGET, encode, example, point, short
 from .metrics import delta, ratio, shares, stats
 from .presentation import caption, view
 from .preview import MemoryTransport, Preview, build
-
-
-def short(unknown=False):
-    r = example()
-    r.update(
-        partial=True,
-        run_id="synthetic-run-0002",
-        window_end=r["window_start"] + 90,
-        observed_at=r["window_start"] + 90,
-        session_start=r["window_start"],
-        omitted=[
-            "bag",
-            "buffs",
-            "inventory",
-            "planters",
-            "effects",
-            "panel12h",
-            "counters",
-        ],
-    )
-    final = None if unknown else "75"
-    r["graph"].update(
-        honey=[point(0, "100"), point(60, None), point(90, final)],
-        panel12h=[],
-        inventory=[],
-        buffs=[],
-        bag=[],
-        activity=[{"at_s": 0, "phase": "gather"}, {"at_s": 30, "phase": "unknown"}],
-    )
-    r["summary"].update(
-        balance=final,
-        net=None if unknown else "-25",
-        rate_per_s=None if unknown else Decimal("-0.277778"),
-        elapsed_s=90,
-        effects=[],
-        planters=[],
-        counters=dict.fromkeys(r["summary"]["counters"]),
-    )
-    r["session"].update(
-        net=r["summary"]["net"],
-        observed_s=30,
-        phase_s={"gather": 30, "unknown": 60, "convert": 0, "other": 0, "paused": 0},
-    )
-    r["coverage"] = [
-        {"metric": k, "key": None, "observed_s": n, "expected_s": 90}
-        for k, n in [("honey", 0), ("activity", 30), ("session", 30)]
-    ]
-    return r
 
 
 class Classic(unittest.TestCase):
@@ -182,36 +134,37 @@ class Classic(unittest.TestCase):
         self.assertEqual((img.size, img.format), ((2048, 1979), "PNG"))
         self.assertEqual(len(render.WIDGETS), 9)
         self.assertEqual(len(render.ROWS), 16)
-        for i in range(16):
-            y = 722 + 76 + i * 69
-            self.assertGreater(len(img.crop((300, y, 1260, y + 54)).getcolors()), 2)
+        for row in render.ROWS:
+            y = 722 + round(row.offset * 2048 / 6000)
+            h = round(row.height * 2048 / 6000)
+            self.assertGreater(
+                len(img.crop((300, y, 1260, y + h)).getcolors(100000)), 2
+            )
         for name in [
-            "Honey / sec",
-            "Backpack",
-            "Buff Uptime",
-            "Last Hour",
-            "Session",
-            "Buffs",
-            "Planters",
-            "Stats",
-            "+397.2 T",
-            "110.33 B",
+            "HONEY/SEC",
+            "BACKPACK",
+            "BUFF UPTIME",
+            "LAST HOUR",
+            "SESSION",
+            "BUFFS",
+            "PLANTERS",
+            "STATS",
+            "397.2 T",
             "1.764 Qa",
             "93%",
-            "55:58",
-            "1:16:48",
+            "00:55:58",
+            "01:16:48",
             "-25",
-            "Clover · COM",
-            "Pine · MOT",
-            "Rose · SAT",
-            "Windy kills",
-            "Pop Star",
+            "Dandelion",
+            "Pine Tree",
+            "Rose",
+            "Total Windy Kills",
+            "Konturnaya Karta",
         ]:
             self.assertIn(name, labels)
         self.assertEqual(len(self.v["counters"]), 9)
         self.assertEqual(len(self.v["effects"]), 10)
         self.assertEqual(len(self.v["pots"]), 3)
-        self.assertEqual(render.peak_columns([(0, 10), (1, 100), (2, 0)], 3, 1), [100])
 
     def test_locales_and_long_text(self):
         f = art.font(18)

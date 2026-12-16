@@ -1,0 +1,456 @@
+{
+  "babylove": {
+    "name": "babylove",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L2",
+    "width": 120,
+    "height": 120,
+    "sha256": "2bd7bfededea9713954fff7f54ce4afa5122e4aa4aeb674ddb6732c934a86444",
+    "roblox_ids": [
+      "1472256444"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "balloonaura": {
+    "name": "balloonaura",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L3",
+    "width": 120,
+    "height": 120,
+    "sha256": "619a29abb8fe1d92b73f887f7109b757c981a28c8acb993c15019bfc3306fd82",
+    "roblox_ids": [
+      "8083447646"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "bear": {
+    "name": "bear",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L4",
+    "width": 120,
+    "height": 120,
+    "sha256": "2253bb5811a0237cb5603ff8f9aee66c81c7eb922dd9f8381fb8f1a513ac65ed",
+    "roblox_ids": [
+      "1472425802",
+      "1472580249",
+      "1472532912",
+      "1472491940",
+      "1837410537",
+      "2032949183",
+      "1489734171"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "bombcombo": {
+    "name": "bombcombo",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L5",
+    "width": 120,
+    "height": 120,
+    "sha256": "2f2137bdd5cf67df58ca09d64bfd5ef7c71a6345a128df6672f31b160bd53d10",
+    "roblox_ids": [
+      "1442725244"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "boost": {
+    "name": "boost",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L6",
+    "width": 120,
+    "height": 120,
+    "sha256": "157498c59873856080fa2f4866396d5790f4ebb799775e0d3e52bc450cb6c7cd",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "honeymark": {
+    "name": "honeymark",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L7",
+    "width": 120,
+    "height": 120,
+    "sha256": "42fbaf0a23fbc155ca58dcfce61c857898eeedd92d98da2ff567a8bf05580e45",
+    "roblox_ids": [
+      "2499514197"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "pollenmark": {
+    "name": "pollenmark",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L8",
+    "width": 120,
+    "height": 120,
+    "sha256": "354d20112e4f1c8e2844a9d0ddbee03a0a80da9ebcd40bf3dbab16df788553ec",
+    "roblox_ids": [
+      "2499540966"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "festivemark": {
+    "name": "festivemark",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L9",
+    "width": 120,
+    "height": 120,
+    "sha256": "f0a0ce5edc0392572ce3b59bf8e80ca032d9bac0d02e12a3df726e173ebc9f4b",
+    "roblox_ids": [
+      "6077288982"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "reindeerfetch": {
+    "name": "ReindeerFetch",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L10",
+    "width": 120,
+    "height": 120,
+    "sha256": "1c701716cfd981ba99396b50df7c2ce38fe8ded91c7d761f150c589852e511bd",
+    "roblox_ids": [
+      "6077286858"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "haste": {
+    "name": "haste",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L11",
+    "width": 120,
+    "height": 120,
+    "sha256": "4ff27f247d9740f5d3e862b4c55b3a9d99fbc3b436f8b06e3e5243bc7393cfa3",
+    "roblox_ids": [
+      "65867881"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "focus": {
+    "name": "focus",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L12",
+    "width": 120,
+    "height": 120,
+    "sha256": "d30777d70c438ba4111303ce499401a707ee12c809cd0513cb762ca0c773143d",
+    "roblox_ids": [
+      "1629649299"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "inspire": {
+    "name": "inspire",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L13",
+    "width": 120,
+    "height": 120,
+    "sha256": "353d2ccb8216d4ce6e64fbb005e4200332f0df52c951d4c8e90524e9fb59b59b",
+    "roblox_ids": [
+      "2000457501"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "jbshare": {
+    "name": "jbshare",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L14",
+    "width": 120,
+    "height": 120,
+    "sha256": "62c46c679c02659ca76eeab1bfffbb2de496dd206772a9981da0f6804b98752a",
+    "roblox_ids": [
+      "3080919019"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "melody": {
+    "name": "melody",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L15",
+    "width": 120,
+    "height": 120,
+    "sha256": "6cb227b0b0ceb01acb13df5e9f1563590ff58b061ff5952bd55c048ae4f12e7c",
+    "roblox_ids": [
+      "253828517"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "guiding": {
+    "name": "guiding",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L16",
+    "width": 120,
+    "height": 120,
+    "sha256": "fb03ecb74fa658bb640cdcdecce9d04c4f130832210a704dee2633541d8dec8b",
+    "roblox_ids": [
+      "5101691186"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "popstar": {
+    "name": "popstar",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L17",
+    "width": 120,
+    "height": 120,
+    "sha256": "41037a737adb4592605e4bbb4a418f4c3472fdb822945c24ddb51742100b562b",
+    "roblox_ids": [
+      "5101328809"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "blessing": {
+    "name": "blessing",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L21",
+    "width": 220,
+    "height": 220,
+    "sha256": "98a7146bb0359fdb5aeedcbafb98db5253b974e58905f8443773d36fa18ca90a",
+    "roblox_ids": [
+      "8083443467"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "bloat": {
+    "name": "bloat",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L22",
+    "width": 220,
+    "height": 220,
+    "sha256": "40e058929af2181829e02bc562da994536fda48fa529fce2173647b592eb5749",
+    "roblox_ids": [
+      "5144723635"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "clock": {
+    "name": "clock",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L23",
+    "width": 220,
+    "height": 220,
+    "sha256": "79de01dc5bdf04a645ebf60ca63c9530df6961d7a86a94abb608cfce19ee7270",
+    "roblox_ids": [
+      "247421299"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "mondo": {
+    "name": "mondo",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L24",
+    "width": 220,
+    "height": 220,
+    "sha256": "114a187347a190dce5bbeed557dbaeba8124abf6e18640b74f52659239a7b4c3",
+    "roblox_ids": [
+      "4866023853"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "tideblessing": {
+    "name": "tideblessing",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L25",
+    "width": 220,
+    "height": 220,
+    "sha256": "4da0c6be08cc84f45844822aeac7296621d6f22967fed08cd1858a932554ba09",
+    "roblox_ids": [
+      "7052520309"
+    ],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "unknown": {
+    "name": "Unknown",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L28",
+    "width": 256,
+    "height": 256,
+    "sha256": "343bccd4266f72c7ae19ad91ee25d2ba125ed95985220da135b71218e70e36dc",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "timer": {
+    "name": "Timer",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L29",
+    "width": 56,
+    "height": 56,
+    "sha256": "df59346a1490264bfe2540c76b4ff7ce7346f1258893a682a44b2ef9a424d62f",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "blueclayplanter": {
+    "name": "BlueClayPlanter",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L30",
+    "width": 150,
+    "height": 150,
+    "sha256": "155c7d0bca89fd2557e0b9fd1db8dfa046a401a7348d26496169e23756728004",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "candyplanter": {
+    "name": "CandyPlanter",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L31",
+    "width": 150,
+    "height": 150,
+    "sha256": "24ecd9b7711ce21dde94f600cfdcf94279efb52a7896083c7c89f17a0dd3f2b3",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "festiveplanter": {
+    "name": "FestivePlanter",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L32",
+    "width": 150,
+    "height": 150,
+    "sha256": "5a34394338e052eda61de35179fe023ae7e64d741e5b891db3fe441476b087d3",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "heattreatedplanter": {
+    "name": "HeatTreatedPlanter",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L33",
+    "width": 150,
+    "height": 150,
+    "sha256": "553362d6d27d05e08a114cfa0ec500ce79ef91d07dde89d13c5b510f850da420",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "hydroponicplanter": {
+    "name": "HydroponicPlanter",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L34",
+    "width": 150,
+    "height": 150,
+    "sha256": "16270ac63d65b68030042035824d3a70943cc003f871a3cf8200a01503aa6a98",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "paperplanter": {
+    "name": "PaperPlanter",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L35",
+    "width": 150,
+    "height": 150,
+    "sha256": "5f38e1bfee7d556b852e0cb12060a887458c5bbd21daf59320818a0eedcf75e2",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "pesticideplanter": {
+    "name": "PesticidePlanter",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L36",
+    "width": 150,
+    "height": 150,
+    "sha256": "3ac50c347e80e2e201c894b5103a5c8e25ac3238b3390773c1a24a1379839a48",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "petalplanter": {
+    "name": "PetalPlanter",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L37",
+    "width": 150,
+    "height": 150,
+    "sha256": "5dd44febdd88185ea41b0df26682b0dccc36e2a24df5283e68908fb5bf23d987",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "planterofplenty": {
+    "name": "PlanterOfPlenty",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L38",
+    "width": 150,
+    "height": 150,
+    "sha256": "aa794dbd78e7e897b2dcbf06cce98ad33d5634408d4878b7474a0e4ffee256a4",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "plasticplanter": {
+    "name": "PlasticPlanter",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L39",
+    "width": 150,
+    "height": 150,
+    "sha256": "0bb268be4370cc49dd2f1fa22223e71e2804b7493821cf24bd1fa8f9baea247b",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "redclayplanter": {
+    "name": "RedClayPlanter",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L40",
+    "width": 150,
+    "height": 150,
+    "sha256": "63a89125037a8458e6f6eadc7ed89f8f83650f9394b10d442df723708b376f25",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "tackyplanter": {
+    "name": "TackyPlanter",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L41",
+    "width": 150,
+    "height": 150,
+    "sha256": "f3f0983f54220915c82b1fe6842bd0d9c0db6e638ce6bd4c4a881fa6bcf7339f",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "ticketplanter": {
+    "name": "TicketPlanter",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L42",
+    "width": 150,
+    "height": 150,
+    "sha256": "db707e0c30679073a8031feb13735587751be8ba943bc8166faa5a9009d478d5",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "comforting": {
+    "name": "Comforting",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L45",
+    "width": 64,
+    "height": 64,
+    "sha256": "f16ae0fc883d02090b082beeb1cd738acceb3f8f336decd8ac11ef400616501b",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "invigorating": {
+    "name": "Invigorating",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L46",
+    "width": 64,
+    "height": 64,
+    "sha256": "7f6fecf4606fafc03447a2cbed69ab843bd0d4c289af77c84ed6bf5acb187a98",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "motivating": {
+    "name": "Motivating",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L47",
+    "width": 64,
+    "height": 64,
+    "sha256": "179c64958cbaa10f684ea72201ec0cedb05c6cd890bcd269ad075382ce053e7a",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "refreshing": {
+    "name": "Refreshing",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L48",
+    "width": 64,
+    "height": 64,
+    "sha256": "a630663fd611bfc0c735f58ec43990e9cac5094a2dab1d557161079d82dbc7a3",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "satisfying": {
+    "name": "Satisfying",
+    "source": "https://github.com/NatroTeam/NatroMacro/blob/094f9c7b97e27f05e23f04beebecb7396bff5fd9/nm_image_assets/statmonitor/bitmaps.ahk#L49",
+    "width": 64,
+    "height": 64,
+    "sha256": "98951ac4ba64a2857d5b6e046160d011f86d140fcd849213f880c463bf93df48",
+    "roblox_ids": [],
+    "distribution": "blocked: embedded PNG, third-party rights not verified"
+  },
+  "scorchingstar": {
+    "name": "scorchingstar",
+    "source": "Private reference 23793.png, 195,4775\u2013305,4885",
+    "roblox_ids": [
+      "5101329167"
+    ],
+    "distribution": "blocked: ID is not a license",
+    "sha256": "a72da711a43bf5ea85845640ce363ee94bcf52a8faea50cd061402631cc3fc20"
+  },
+  "gummystar": {
+    "name": "gummystar",
+    "source": "Atlas-Assets.json / series / gummystar",
+    "roblox_ids": [
+      "5101329457"
+    ],
+    "distribution": "blocked: ID is not a license"
+  },
+  "whiteboost": {
+    "name": "whiteboost",
+    "source": "Atlas-Assets.json / series / whiteboost",
+    "roblox_ids": [],
+    "distribution": "blocked: ID is not a license"
+  },
+  "blueboost": {
+    "name": "blueboost",
+    "source": "Atlas-Assets.json / series / blueboost",
+    "roblox_ids": [
+      "1442863423"
+    ],
+    "distribution": "blocked: ID is not a license"
+  },
+  "redboost": {
+    "name": "redboost",
+    "source": "Atlas-Assets.json / series / redboost",
+    "roblox_ids": [
+      "1442859163"
+    ],
+    "distribution": "blocked: ID is not a license"
+  }
+}

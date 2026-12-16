@@ -72,13 +72,41 @@ def calculate(data):
     balance = dict(honey).get(w)
     net = delta(base, balance)
     rates = [(a, b, ratio(y - x, b - a)) for a, b, x, y in segments(honey, 60)]
+    session_net = data["session"]["net"]
     return {
+        "session_hourly": ratio(int(session_net) * 3600, data["duration"])
+        if session_net is not None
+        else None,
         "balance": balance,
         "net": net,
         "rate": ratio(net, w),
         "rates": rates,
         "cumulative": [(t, delta(base, v)) for t, v in honey],
         "phases": phases(data["events"], w),
+        "gather_means": {
+            k: gather_mean(v, data["events"], w) for k, v in data["tracks"].items()
+        },
         "metrics": {k: stats(v, 6, w) for k, v in data["tracks"].items()},
         "coverage": ratio(sum(b - a for a, b, _ in rates), w),
     }
+
+
+def gather_mean(points, events, w):
+    """Integrate only known sample seconds intersecting half-open Gather spans."""
+    spans = [
+        (a["at_s"], b["at_s"])
+        for a, b in zip(events, events[1:] + [{"at_s": w}])
+        if a["phase"] == "gather"
+    ]
+    total = known = i = 0
+    for start, end, v in intervals(points, 6, w):
+        while i < len(spans) and spans[i][1] <= start:
+            i += 1
+        j = i
+        while j < len(spans) and spans[j][0] < end:
+            a, b = spans[j]
+            n = max(0, min(end, b) - max(start, a))
+            total += n * v
+            known += n
+            j += 1
+    return ratio(total, known)

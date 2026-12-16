@@ -1,4 +1,4 @@
-"""Internal rc.2 fixture boundary. No bot input is deserialized here."""
+"""Internal rc.3 fixture boundary. No bot input is deserialized here."""
 
 import json
 from decimal import Decimal, localcontext
@@ -7,6 +7,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 
 from .metrics import calculate, delta, segments, stats
+from .series import LIMITS
 
 SCHEMA = json.loads(
     Path(__file__).with_name("report.schema.json").read_text(encoding="utf8")
@@ -96,7 +97,9 @@ def normalize(raw):
         len(tracks.keys() & {"popstar", "scorchingstar", "gummystar"}) <= 1, "passive"
     )
     for b in g["buffs"]:
-        limit = {"flag": 1, "percent": 100}.get(b["unit"], 2**53 - 1)
+        limit = LIMITS.get(
+            b["key"], {"flag": 1, "percent": 100}.get(b["unit"], 2**53 - 1)
+        )
         check(all(v is None or v <= limit for t, v in tracks[b["key"]]), "buff unit")
     effects = unique((e["key"], e["value"]) for e in s["effects"])
     for e in s["effects"]:
@@ -108,8 +111,8 @@ def normalize(raw):
     check(
         all(
             p["at_s"] <= w
-            and p["field_id"] in (None, 1, 2, 3)
-            and p["type_id"] in (1, 2, 3)
+            and p["field_id"] in (None, 1, 2, 3, 4, 5, 6)
+            and p["type_id"] in (1, 2, 3, 4, 5)
             for p in pots.values()
         ),
         "planter",

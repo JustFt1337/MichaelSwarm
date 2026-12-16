@@ -28,7 +28,7 @@
           "maximum": 2147483647
         },
         "registry_rev": {
-          "const": 1
+          "const": 2
         },
         "session_start": {
           "type": "integer",
@@ -568,7 +568,8 @@
                         "honeymark",
                         "festivemark",
                         "precision",
-                        "precisemark"
+                        "precisemark",
+                        "reindeerfetch"
                       ]
                     }
                   }
@@ -591,8 +592,7 @@
                         "popstar",
                         "scorchingstar",
                         "gummystar",
-                        "guiding",
-                        "reindeerfetch"
+                        "guiding"
                       ]
                     }
                   }
@@ -769,9 +769,7 @@
           "enum": [
             "stacks",
             "percent",
-            "flag",
-            "pollen",
-            "seconds"
+            "multiplier_x100"
           ]
         },
         "value": {
@@ -784,7 +782,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Clock/Blessing/Mondo stacks. Bloat/Tide multiplier in hundredths, 0 inactive, null unknown. Nectar integer percent."
         },
         "at_s": {
           "type": "integer",
@@ -804,7 +803,9 @@
             "properties": {
               "key": {
                 "enum": [
-                  "clock"
+                  "clock",
+                  "blessing",
+                  "mondo"
                 ]
               }
             }
@@ -844,10 +845,8 @@
             "properties": {
               "key": {
                 "enum": [
-                  "blessing",
                   "bloat",
-                  "tideblessing",
-                  "mondo"
+                  "tideblessing"
                 ]
               }
             }
@@ -855,7 +854,111 @@
           "then": {
             "properties": {
               "unit": {
-                "const": "seconds"
+                "const": "multiplier_x100"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "key": {
+                "const": "clock"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "maximum": 10
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "key": {
+                "const": "blessing"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "maximum": 100
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "key": {
+                "const": "mondo"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "maximum": 10
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "key": {
+                "const": "bloat"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "maximum": 600,
+                "anyOf": [
+                  {
+                    "const": 0
+                  },
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 100
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "key": {
+                "const": "tideblessing"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "value": {
+                "maximum": 120,
+                "anyOf": [
+                  {
+                    "const": 0
+                  },
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "integer",
+                    "minimum": 101
+                  }
+                ]
               }
             }
           }

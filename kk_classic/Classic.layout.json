@@ -1,22 +1,22 @@
 {
   "schema": "kk.theme/1",
-  "name": "Atlas Classic · layout draft",
+  "name": "KK Classic",
   "canvas": {
     "width": 2048,
     "height": 1979
   },
   "background": {
-    "color": "#111111"
+    "color": "#121212"
   },
   "style": {
-    "panel": "#211F22",
-    "text": "#F7F7F7",
+    "panel": "#201E20",
+    "text": "#FFFFFF",
     "font": "ui-bold",
-    "radius": 8,
+    "radius": 7,
     "opacity": 1,
-    "gather": "#A5F782",
-    "convert": "#FFC344",
-    "other": "#8AA1AF"
+    "gather": "#A6FF7C",
+    "convert": "#FECA40",
+    "other": "#859AAD"
   },
   "widgets": [
     {

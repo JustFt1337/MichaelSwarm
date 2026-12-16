@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from .fixture import encode, example
+from .fixture import encode, example, reference, short
 
 
 def columnar(report):
@@ -31,6 +31,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path)
     parser.add_argument("--runs", type=int, default=5, choices=range(1, 51))
+    parser.add_argument(
+        "--scene", choices=["session", "reference", "partial"], default="session"
+    )
     args = parser.parse_args()
     args.directory.mkdir(exist_ok=True, parents=True)
     wall = time.perf_counter()
@@ -39,7 +42,9 @@ def main():
     from .presentation import caption, view
     from .render import render
 
-    report = example()
+    report = {"reference": reference, "session": example, "partial": short}[
+        args.scene
+    ]()
     raw = encode(report)
     v = view(*normalize(raw))
     timings = []
