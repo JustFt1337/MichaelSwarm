@@ -202,20 +202,56 @@ class KKStoreTests(unittest.TestCase):
             prepare_report({"schema": REPORT_SCHEMA, "report_id": "short"})
 
     def test_karta_report_envelope_keeps_session_and_timeline(self):
+        report_id_value = "crash-" + "C" * 32
         report = {
             "schema": REPORT_SCHEMA,
-            "report_id": "K" * 32,
+            "report_id": report_id_value,
             "kind": "disconnect",
             "session": {"id": "session-1", "job_id": "job-1", "user_id": "42"},
             "incident": {"message": "Lost connection", "error_code": "277"},
             "timeline": [{"seq": 1, "kind": "sample", "data": {"fps": 60}}],
+            "movement": {
+                "current": {"humanoid_walkspeed": 45, "source": "manual_input", "stop": True},
+                "history": [{"humanoid_walkspeed": 45, "physical_speed": 30}],
+            },
+            "background": {
+                "current": {"stop": True, "thread_names": ["walkspeed"],
+                            "flags": {"walkspeed_thread": True}},
+                "settings_history": [{"changes": [{"field": "vars.walkspeed",
+                                                    "old": 45, "new": 30}]}],
+            },
+            "components": {
+                "tracked_tables": {"tokens": 12, "tokenlink": 3, "dupedtokens": 4},
+            },
+            "diagnostics": {
+                "build": "2.0.0-diag.phase2", "base_revision": "4cbab85",
+                "schema_revision": 2,
+                "overhead": {"collect": {"count": 2, "total_ms": 0.4}},
+            },
+            "hypotheses": {
+                "note": "not conclusions",
+                "character_movement": {"assessment": "not_determined"},
+                "unestablished_server_cause": {"observable": False},
+            },
             "delivery": {"key_saved": True, "queued": True},
-            "configuration": {"diagnostics": {"key_saved": True}},
+            "configuration": {
+                "diagnostics": {"key_saved": True},
+                "vars": {"walkspeed": 45, "walkdynamic": False},
+            },
         }
         report_id, cleaned = prepare_report(report)
-        self.assertEqual(report_id, "K" * 32)
+        self.assertEqual(report_id, report_id_value)
         self.assertEqual(cleaned["session"]["job_id"], "job-1")
         self.assertEqual(cleaned["timeline"][0]["data"]["fps"], 60)
+        self.assertEqual(cleaned["movement"]["current"]["humanoid_walkspeed"], 45)
+        self.assertEqual(cleaned["background"]["current"]["thread_names"], ["walkspeed"])
+        self.assertEqual(cleaned["components"]["tracked_tables"]["tokens"], 12)
+        self.assertEqual(cleaned["components"]["tracked_tables"]["tokenlink"], 3)
+        self.assertEqual(cleaned["components"]["tracked_tables"]["dupedtokens"], 4)
+        self.assertEqual(cleaned["diagnostics"]["schema_revision"], 2)
+        self.assertEqual(cleaned["hypotheses"]["character_movement"]["assessment"],
+                         "not_determined")
+        self.assertFalse(cleaned["hypotheses"]["unestablished_server_cause"]["observable"])
         self.assertTrue(cleaned["delivery"]["key_saved"])
         self.assertTrue(cleaned["configuration"]["diagnostics"]["key_saved"])
 
