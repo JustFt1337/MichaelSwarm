@@ -13,6 +13,7 @@ from aiohttp import web
 from account_link import ID_PATTERN, OAUTH_BASE, OAUTH_PATH, TICKET_PATTERN
 
 ISSUER = "https://apis.roblox.com/oauth/"
+MAX_REQUEST_BYTES = 3 * 1024 * 1024
 
 
 PAGE_CSS = """
@@ -148,6 +149,10 @@ class Provider:
         return subject
 
 
+async def health(_request):
+    return web.Response(text="OK")
+
+
 def login_app(links, secret, session, bot_username):
     provider = Provider(session, links, secret)
 
@@ -183,17 +188,21 @@ def login_app(links, secret, session, bot_username):
             if links.attempts.get(state) is attempt:
                 links.attempts.pop(state, None)
 
-    async def health(_request):
-        return web.Response(text="OK")
-
-    app = web.Application()
+    app = web.Application(client_max_size=MAX_REQUEST_BYTES)
     app.router.add_get("/", health)
     app.router.add_get(OAUTH_PATH, callback, allow_head=False)
     return app
 
 
-async def start_login_server(links, secret, session, bot_username, port):
-    runner = web.AppRunner(login_app(links, secret, session, bot_username), access_log=None)
+def health_app():
+    """Health-only app used when Konturnaya Karta is enabled without OAuth."""
+    app = web.Application(client_max_size=MAX_REQUEST_BYTES)
+    app.router.add_get("/", health)
+    return app
+
+
+async def start_web_server(app, port):
+    runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     try:
         await web.TCPSite(runner, "0.0.0.0", port).start()
@@ -201,3 +210,7 @@ async def start_login_server(links, secret, session, bot_username, port):
         await runner.cleanup()
         raise
     return runner
+
+
+async def start_login_server(links, secret, session, bot_username, port):
+    return await start_web_server(login_app(links, secret, session, bot_username), port)

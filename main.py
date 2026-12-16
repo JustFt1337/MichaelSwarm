@@ -20,12 +20,16 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, LabeledPrice, Mes
 from aiogram.utils.token import TokenValidationError
 
 from account_link import AccountLinks, ID_PATTERN, OAUTH_PATH
+from kk_service import KKService
+from kk_store import KKStore
+from kk_ui import KKUI
+from kk_web import add_kk_routes
 from menu import back, button, keyboard, show_panel, show_screen
 from privacy import Actions, Documents, PRIVACY_URL, TERMS_URL, document_url
 from roblox_profile import PublicProfiles
 from storage import KEY_ENV, StorageError, parse_key
 from roblox import Roblox, RobloxError
-from roblox_login import start_login_server
+from roblox_login import health_app, login_app, start_login_server, start_web_server
 from stars import CURRENCY, PRICE, TestOrders
 from ui_v2 import compact_avatar
 from support_tickets import SupportTickets
@@ -60,6 +64,16 @@ def data_key():
     return parse_key(os.environ.get(KEY_ENV))
 
 
+def http_port():
+    try:
+        port = int(os.environ.get("PORT", "8080"))
+        if not 1 <= port <= 65535:
+            raise ValueError
+    except ValueError:
+        raise SystemExit("PORT должен быть числом от 1 до 65535.") from None
+    return port
+
+
 def oauth_config():
     names = ("ROBLOX_OAUTH_CLIENT_ID", "ROBLOX_OAUTH_CLIENT_SECRET", "ROBLOX_OAUTH_REDIRECT_URI")
     if not any(os.environ.get(name, "").strip() for name in names):
@@ -69,12 +83,7 @@ def oauth_config():
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
             or parsed.path != OAUTH_PATH or "?" in redirect_uri or "#" in redirect_uri):
         raise SystemExit(f"ROBLOX_OAUTH_REDIRECT_URI должен быть https://<домен>{OAUTH_PATH}")
-    try:
-        port = int(os.environ.get("PORT", "8080"))
-        if not 1 <= port <= 65535:
-            raise ValueError
-    except ValueError:
-        raise SystemExit("PORT должен быть числом от 1 до 65535.") from None
+    port = http_port()
     return AccountLinks("data/account_links.sqlite3", client_id, redirect_uri, key=data_key()), secret, port
 
 
@@ -102,6 +111,7 @@ def configuration_report():
     oauth_partial = any(present(name) for name in oauth_names)
     support = os.environ.get("SUPPORT_TICKETS_ENABLED", "0").strip() == "1"
     promo = os.environ.get("PROMO_REDEMPTION_ENABLED", "0").strip() == "1"
+    kk = os.environ.get("KK_INTEGRATION_ENABLED", "0").strip() == "1"
     required_names = {"BOT_TOKEN", "ROBLOX_GROUP_ID"}
     if sandbox:
         required_names.update({"ADMIN_TELEGRAM_ID", KEY_ENV})
@@ -119,6 +129,11 @@ def configuration_report():
             required_names.update({"PASS_PRICE_STARS", "PASS_SALES_APPROVED"})
         if promo:
             required_names.add("PROMO_CODES_APPROVED")
+        if kk:
+            required_names.add(KEY_ENV)
+            required_names.add("ADMIN_TELEGRAM_ID")
+        if Path("data/kk.sqlite3").exists():
+            required_names.add(KEY_ENV)
     if not sandbox and (os.environ.get("NEWS_ENABLED","0")=="1" or Path("data/news.sqlite3").exists()):
         required_names.update({KEY_ENV,"ADMIN_TELEGRAM_ID"})
     known = required_names | set(oauth_names) | {
@@ -129,6 +144,7 @@ def configuration_report():
         "PASS_PRICE_STARS", "PASS_SALES_APPROVED", "ROBLOX_API_KEY",
         "PRIVATE_CHAT_ID", "PRIVATE_CHAT_ENABLED", "REFERRALS_ENABLED", "REFERRAL_DISCOUNT_PERCENT",
         "PROMO_REDEMPTION_ENABLED", "PROMO_CODES_APPROVED",
+        "KK_INTEGRATION_ENABLED",
     }
     missing = sorted(name for name in required_names if not present(name))
     optional = sorted(name for name in known - required_names if not present(name))
@@ -186,6 +202,14 @@ async def main():
     sandbox = mode == "test"
     if sandbox and not admin_id:
         raise SystemExit("Для тестовых счетов укажи ADMIN_TELEGRAM_ID из песочницы Telegram.")
+    kk_flag = os.environ.get("KK_INTEGRATION_ENABLED", "0").strip()
+    if kk_flag not in {"0", "1"}:
+        raise SystemExit("KK_INTEGRATION_ENABLED: 0 или 1.")
+    if kk_flag == "1" and sandbox:
+        raise SystemExit("KK_INTEGRATION_ENABLED нельзя включать при STARS_MODE=test.")
+    kk_enabled = kk_flag == "1"
+    if kk_enabled and not admin_id:
+        raise SystemExit("Для Konturnaya Karta укажи ADMIN_TELEGRAM_ID.")
     try:
         privacy = document_url(os.environ.get("PRIVACY_URL", PRIVACY_URL))
         terms = document_url(os.environ.get("TERMS_URL", TERMS_URL))
@@ -245,6 +269,11 @@ async def main():
     if news_source and not re.fullmatch(r"-[0-9]+", news_source):
         raise SystemExit("NEWS_CHANNEL_ID: отрицательный числовой ID.")
     news_store = NewsStore(news_path,key=data_key()) if not sandbox and (news_enabled or news_path.exists()) else None
+    kk_path = Path("data/kk.sqlite3")
+    kk_store = (KKStore(kk_path, key=data_key())
+                if not sandbox and (kk_enabled or kk_path.exists()) else None)
+    kk_service = KKService(kk_store, links) if kk_store else None
+    kk_ui = KKUI(kk_store, kk_service, links, admin_id) if kk_enabled and kk_store else None
     dp = Dispatcher()
     dp.message.filter(F.chat.type == ChatType.PRIVATE)
 
@@ -290,6 +319,8 @@ async def main():
         admin_ui.news_ui = news_ui
         if not sandbox:
             admin_ui.register(dp)
+        if kk_ui:
+            kk_ui.register(dp)
         actions = Actions()
 
         async def maintenance():
@@ -304,6 +335,11 @@ async def main():
                     referral_ui.prune()
                 if links:
                     links.prune()
+                if kk_service and kk_ui:
+                    try:
+                        await kk_service.deliver_due(bot, limit=2)
+                    except Exception:
+                        logger.warning("Не удалось доставить отчёты Konturnaya Karta.")
                 if tick % 6 == 0:
                     try:
                         if links:
@@ -320,6 +356,8 @@ async def main():
                             referral_store.prune()
                         if news_store:
                             news_store.prune()
+                        if kk_store:
+                            kk_store.prune()
                     except (StorageError, sqlite3.Error):
                         logger.warning("Не удалось очистить просроченные записи.")
                 tick += 1
@@ -338,6 +376,8 @@ async def main():
                     live_orders.delete_unused_promos(owner)
             if everything and news_store:
                 news_store.unsubscribe(owner)
+            if everything and kk_store:
+                kk_store.delete_user(owner)
             admin_ui.cancel(owner)
             if referral_store and everything:
                 referral_store.delete_user(owner)
@@ -386,6 +426,7 @@ async def main():
                                   referral_enabled=referral_enabled, base_price=price if live else None, discount_percent=applied_discount,
                                   promo_enabled=promo_enabled, promo_applied=bool(applied_promo),
                                   admin_panel=not sandbox, news_available=news_ui is not None,
+                                  kk_enabled=kk_ui is not None,
                                   reward_available=bool(referral_enabled and linked and payments.reward_available(telegram_id, linked)),
                                   member=member, access_checked=access_checked,
                                   is_admin=bool(admin_id) and str(telegram_id) == admin_id)
@@ -437,7 +478,13 @@ async def main():
                         "Сведения в уже оформленных заказах сохраняются."
                         if referral_store and referral_store.has_user(owner) else "")
             news_data = ("\nПодписка на новости: " + ("есть" if news_store.subscribed(owner) else "нет") + ". Отписка удаляет подписку и записи доставки." if news_store else "")
-            return ("<b>Мои данные</b>\n\n" + news_data + "\n" + status + test + support + purchase_data + ref_data + ("\nНеиспользованные привязки промокодов можно удалить. Использованные ключи и промокоды сохраняются с заказом." if live_orders else "") + "\n\nНезавершённый вход — до 10 минут в памяти. "
+            kk_data = ""
+            if kk_store:
+                summary = kk_store.user_summary(owner)
+                if summary["keys"] or summary["reports"]:
+                    kk_data = (f"\nKonturnaya Karta: API-ключей — {summary['keys']}, отчётов — {summary['reports']}. "
+                               "Ключи и отчёты удаляются при удалении данных; лицензия Konturnaya Karta хранится отдельно до истечения или отзыва.")
+            return ("<b>Мои данные</b>\n\n" + news_data + "\n" + status + test + support + purchase_data + ref_data + kk_data + ("\nНеиспользованные привязки промокодов можно удалить. Использованные ключи и промокоды сохраняются с заказом." if live_orders else "") + "\n\nНезавершённый вход — до 10 минут в памяти. "
                     "Профиль — только в памяти; OAuth-токены не сохраняются. "
                     "Чат, Roblox и копии хостинга управляются отдельно.")
 
@@ -450,6 +497,9 @@ async def main():
                        "данные Roblox или уже созданные резервные копии. "
                        "Реферальная запись, неиспользованные приглашения и незадействованные привязки ключей удаляются. Реальные заказы, активации и начисленные награды "
                        "могут сохраняться для исполнения, возвратов и учёта.")
+        if kk_store:
+            DELETE_TEXT += ("\nAPI-ключ Konturnaya Karta и сохранённые отчёты этого Telegram-аккаунта также удаляются. "
+                            "Лицензия Konturnaya Karta хранится отдельно до истечения или отзыва.")
 
         @dp.message(CommandStart())
         async def start(message: Message, command: CommandObject):
@@ -634,7 +684,10 @@ async def main():
                     await panel(query.message, text, keyboard([back("Мой аккаунт", "profile")]), edit=True)
             elif action in {"home", "welcome", "shop", "pass", "purchases", "purchases_profile", "stats", "stats_game",
                             "stats_macro", "profile", "settings", "help", "help_contact", "faq", "documents", "privacy", "terms"}:
-                await render(query.message, action, telegram_id, edit=True)
+                if action == "stats_macro" and kk_ui:
+                    await kk_ui.open(query.message, telegram_id, edit=True)
+                else:
+                    await render(query.message, action, telegram_id, edit=True)
 
         @dp.pre_checkout_query()
         async def checkout(query: PreCheckoutQuery):
@@ -742,15 +795,32 @@ async def main():
                     startup(await access.configure_chat(bot, identity.id))
                 if referral_ui:
                     referral_ui.username = identity.username
-                if oauth:
-                    _, secret, port = oauth
-                    if not identity.username:
+                if oauth or kk_ui:
+                    port = oauth[2] if oauth else http_port()
+                    if oauth and not identity.username:
                         raise SystemExit("Не удалось определить username Telegram-бота.")
-                    try:
-                        runner = await start_login_server(links, secret, session, identity.username, port)
-                    except OSError:
-                        raise SystemExit(f"Не удалось открыть внутренний порт {port} для Roblox OAuth. Проверь PORT и занятость порта.") from None
-                    startup(f"Roblox OAuth слушает внутренний порт {port}.")
+                    if oauth and not kk_ui:
+                        try:
+                            runner = await start_login_server(links, oauth[1], session,
+                                                              identity.username, port)
+                        except OSError:
+                            raise SystemExit(f"Не удалось открыть внутренний порт {port} для Roblox OAuth. "
+                                             "Проверь PORT и занятость порта.") from None
+                        startup(f"Roblox OAuth слушает внутренний порт {port}.")
+                    else:
+                        app = (login_app(links, oauth[1], session, identity.username)
+                               if oauth else health_app())
+                        if kk_ui:
+                            add_kk_routes(app, kk_service, bot=bot)
+                        try:
+                            runner = await start_web_server(app, port)
+                        except OSError:
+                            raise SystemExit(f"Не удалось открыть внутренний порт {port}. "
+                                             "Проверь PORT и занятость порта.") from None
+                        if oauth:
+                            startup(f"Roblox OAuth слушает внутренний порт {port}.")
+                        if kk_ui:
+                            startup(f"Konturnaya Karta API слушает внутренний порт {port}.")
                 startup("Начинаю получать обновления Telegram (polling).")
                 await dp.start_polling(bot, close_bot_session=False, allowed_updates=dp.resolve_used_update_types())
             finally:

@@ -33,7 +33,7 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
            privacy=PRIVACY_URL, terms=TERMS_URL, support_enabled=False, is_admin=False,
            live_price=None, orders_enabled=False, member=None, access_checked=False,
            referral_enabled=False, base_price=None, reward_available=False, discount_percent=20, promo_enabled=False, promo_applied=False,
-           admin_panel=False, news_available=False):
+           admin_panel=False, news_available=False, kk_enabled=False):
     referral_rows = ([[InlineKeyboardButton(text="🎁 Пригласи друзей", callback_data="ref:home")]]
                      if referral_enabled else [])
     price_text = price_description(live_price, base_price or live_price, discount_percent) if live_price else ""
@@ -89,7 +89,9 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
         return ("🧾 <b>Мои покупки</b>\n\nИстория покупок пока находится в разработке.",
                 keyboard([destination]))
     if name == "stats":
-        return ("📊 <b>Статистика</b>\n\nВыберите проект. Оба раздела находятся в разработке.",
+        return ("📊 <b>Статистика</b>\n\nВыберите проект. "
+                + ("Konturnaya Karta уже доступна; Michael Swarm пока в разработке."
+                   if kk_enabled else "Оба раздела находятся в разработке."),
                 keyboard([button("🐝 Michael Swarm", "stats_game")],
                          [button("🗺 Konturnaya Karta", "stats_macro")], [back()]))
     if name in {"stats_game", "stats_macro"}:
@@ -155,10 +157,12 @@ def screen(name, *, linked=None, test_checkout=False, profile=None,
                 f"{link('Условия использования', terms)}\n{link('Политика конфиденциальности', privacy)}",
                 keyboard([back("Помощь", "help")]))
     if name == "faq":
+        stats_note = ("Konturnaya Karta доступна в разделе «Статистика»; Michael Swarm пока в разработке."
+                      if kk_enabled else "Оба раздела пока в разработке.")
         return ("<b>Частые вопросы</b>\n\n"
                 "<b>Как привязать Roblox?</b>\nОткройте «Профиль» и выберите привязку аккаунта.\n\n"
                 "<b>Как получить пропуск?</b>\n" + ("Привяжите Roblox, подайте заявку в группу и оформите покупку в магазине." if live_price else "Продажи ещё не открыты.") + "\n\n"
-                "<b>Где статистика?</b>\nОба раздела пока в разработке.",
+                "<b>Где статистика?</b>\n" + stats_note,
                 keyboard([back("Помощь", "help")]))
     if name == "help_contact":
         return ("💬 <b>Связаться с поддержкой</b>\n\n"
