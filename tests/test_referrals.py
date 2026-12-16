@@ -146,9 +146,12 @@ class RewardTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_existing_database_migration(self):
         oid = self.store.create(51, "61", 100)
-        with sqlite3.connect(self.path) as db:
+        db = sqlite3.connect(self.path)
+        try:
             db.execute("DROP INDEX pass_referrer")
             db.execute("ALTER TABLE records DROP COLUMN referrer")
+        finally:
+            db.close()
         reopened = PassOrders(self.path, key=b"p" * 32)
         self.assertEqual(reopened.get(oid)["amount"], 100)
         self.assertEqual(reopened.referral_progress(10, "20"), 0)

@@ -56,11 +56,11 @@ class MenuTests(unittest.TestCase):
         return [button.callback_data for row in markup.inline_keyboard for button in row]
 
     def test_home_and_pass_can_be_navigated_without_commands(self):
-        self.assertEqual(self.actions('home'), ['hy:pass', 'hy:profile', 'hy:help'])
-        self.assertEqual(self.actions('pass'), ['hy:home'])
+        self.assertEqual(self.actions('home'), ['hy:shop', 'hy:stats', 'hy:profile', 'hy:help'])
+        self.assertEqual(self.actions('pass'), ['hy:shop'])
         self.assertNotIn('⭐', screen('pass')[0])
         self.assertNotIn('hy:link', self.actions('profile', linked='42'))
 
     def test_test_invoice_is_hidden_by_default(self):
         self.assertNotIn('hy:invoice', self.actions('pass'))
-        self.assertEqual(self.actions('pass', test_checkout=True), ['hy:invoice', 'hy:home'])
+        self.assertEqual(self.actions('pass', test_checkout=True), ['hy:invoice', 'hy:shop'])

@@ -1,5 +1,6 @@
 import asyncio
 import unittest
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
@@ -33,12 +34,13 @@ class ProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(profile, Profile("A<&", "<b>B", AVATAR))
         self.assertIs(await self.profiles.get(7, "42", refresh=True), profile)
         self.assertEqual(self.session.get.call_count, 2)
-        message = MagicMock(answer_photo=AsyncMock())
+        message = SimpleNamespace(answer=AsyncMock())
         await show_screen(message, "profile", linked="42", profile=profile)
-        self.assertEqual(message.answer_photo.call_args.args, (AVATAR,))
-        caption = message.answer_photo.call_args.kwargs["caption"]
+        message.answer.assert_awaited_once()
+        caption = message.answer.await_args.args[0]
         self.assertIn("A&lt;&amp;", caption)
         self.assertIn("&lt;b&gt;B", caption)
+        self.assertEqual(message.answer.await_args.kwargs["link_preview_options"].url, AVATAR)
         self.now = 30
         self.profiles.prune()
         self.assertFalse(self.profiles.cache)
@@ -50,7 +52,7 @@ class ProfileTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Roblox привязан", text)
         self.assertIn('href="https://www.roblox.com/users/42/profile"', text)
         self.assertEqual([b.callback_data for row in markup.inline_keyboard for b in row],
-                         ["hy:settings", "hy:home"])
+                         [None, "hy:shop", "hy:purchases_profile", "hy:settings", "hy:home"])
         self.session.get.side_effect = [aiohttp.ClientError()]
         self.now = 16
         await self.profiles.get(7, "42")
