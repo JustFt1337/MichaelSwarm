@@ -1,0 +1,122 @@
+{
+  "schema": "kk.theme/1",
+  "name": "Atlas Classic · layout draft",
+  "canvas": {
+    "width": 2048,
+    "height": 1979
+  },
+  "background": {
+    "color": "#111111"
+  },
+  "style": {
+    "panel": "#211F22",
+    "text": "#F7F7F7",
+    "font": "ui-bold",
+    "radius": 8,
+    "opacity": 1,
+    "gather": "#A5F782",
+    "convert": "#FFC344",
+    "other": "#8AA1AF"
+  },
+  "widgets": [
+    {
+      "id": "honey",
+      "type": "line_area",
+      "x": 40,
+      "y": 40,
+      "w": 1395,
+      "h": 371,
+      "z": 0,
+      "source": "honey.rate",
+      "visible": true
+    },
+    {
+      "id": "bag",
+      "type": "gradient",
+      "x": 40,
+      "y": 450,
+      "w": 1395,
+      "h": 233,
+      "z": 1,
+      "source": "bag.pct",
+      "visible": true
+    },
+    {
+      "id": "buffs",
+      "type": "tracks",
+      "x": 40,
+      "y": 722,
+      "w": 1395,
+      "h": 1218,
+      "z": 2,
+      "source": "buffs.timeline",
+      "visible": true
+    },
+    {
+      "id": "right",
+      "type": "panel",
+      "x": 1473,
+      "y": 40,
+      "w": 535,
+      "h": 1900,
+      "z": 3,
+      "source": null,
+      "visible": true
+    },
+    {
+      "id": "last",
+      "type": "window_card",
+      "x": 1507,
+      "y": 74,
+      "w": 467,
+      "h": 414,
+      "z": 4,
+      "source": "window",
+      "visible": true
+    },
+    {
+      "id": "session",
+      "type": "session_card",
+      "x": 1507,
+      "y": 520,
+      "w": 467,
+      "h": 442,
+      "z": 5,
+      "source": "session",
+      "visible": true
+    },
+    {
+      "id": "effects",
+      "type": "effects_card",
+      "x": 1507,
+      "y": 994,
+      "w": 467,
+      "h": 248,
+      "z": 6,
+      "source": "effects",
+      "visible": true
+    },
+    {
+      "id": "planters",
+      "type": "planter_card",
+      "x": 1507,
+      "y": 1273,
+      "w": 467,
+      "h": 172,
+      "z": 7,
+      "source": "planters",
+      "visible": true
+    },
+    {
+      "id": "stats",
+      "type": "events_card",
+      "x": 1507,
+      "y": 1480,
+      "w": 467,
+      "h": 426,
+      "z": 8,
+      "source": "stats",
+      "visible": true
+    }
+  ]
+}

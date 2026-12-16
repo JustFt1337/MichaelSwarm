@@ -1,5 +1,6 @@
 """Telegram UI: Konturnaya Karta status, API keys and admin license commands."""
 import logging
+import os
 import re
 import sqlite3
 
@@ -7,7 +8,7 @@ from aiogram import F
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandObject
-from aiogram.types import CallbackQuery, InlineKeyboardButton, Message
+from aiogram.types import BufferedInputFile, CallbackQuery, InlineKeyboardButton, Message
 
 from kk_store import KKError, MAX_LICENSE_DAYS, ROBLOX_ID_RE, iso_time
 from menu import back, keyboard, show_panel
@@ -20,11 +21,29 @@ def kb(text, action, style=None):
     return InlineKeyboardButton(text=text, callback_data=f"kk:{action}", style=style)
 
 
+class _DemoReply:
+    def __init__(self, message):
+        self.message = message
+
+    async def send(self, result):
+        if result.png is None:
+            await self.message.answer(result.caption, parse_mode=None)
+        else:
+            await self.message.answer_document(
+                BufferedInputFile(result.png, filename="KK-Classic-demo.png"),
+                caption=result.caption, parse_mode=None,
+            )
+
+
 class KKUI:
     def __init__(self, store, service, links, admin_id):
         self.store, self.service = store, service
         self.links = links
         self.admin_id = str(admin_id or "")
+        self.preview = None
+        if os.getenv("KK_CLASSIC_DEMO") == "1":
+            from kk_classic.preview import Preview
+            self.preview = Preview()
 
     def admin(self, owner):
         return bool(self.admin_id) and str(owner) == self.admin_id
@@ -86,6 +105,8 @@ class KKUI:
             rows.append(key_actions)
         elif linked and status == "active":
             rows.append([kb("🔑 Создать API-ключ", "create", "primary")])
+        if self.preview and self.admin(telegram_id):
+            rows.append([kb("Демо Classic · RU", "demo_ru"), kb("Classic demo · EN", "demo_en")])
         rows.append([kb("🔄 Обновить", "home")])
         rows.append([back("Статистика", "stats")])
         return "\n".join(lines), keyboard(*rows)
@@ -193,7 +214,12 @@ class KKUI:
                 return
             action = query.data[3:]
             telegram_id = query.from_user.id
-            if action in {"home", "refresh"}:
+            if action in {"demo_ru", "demo_en"} and self.preview and self.admin(telegram_id):
+                await query.answer()
+                sent = await self.preview.send(_DemoReply(query.message), action[-2:])
+                if not sent:
+                    await query.message.answer("Демо · повторите через 10 с / Try again in 10 s")
+            elif action in {"home", "refresh"}:
                 await query.answer()
                 await self.render(query.message, telegram_id, edit=True)
             elif action in {"create", "rotate"}:

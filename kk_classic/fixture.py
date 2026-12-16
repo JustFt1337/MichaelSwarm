@@ -1,0 +1,273 @@
+"""Fixed UTC clock and integer-only generator. No external data or random seed."""
+
+import json
+from datetime import UTC, datetime
+from decimal import Decimal
+
+TRACKS = [
+    "blueboost",
+    "redboost",
+    "whiteboost",
+    "haste",
+    "focus",
+    "bombcombo",
+    "balloonaura",
+    "inspire",
+    "reindeerfetch",
+    "honeymark",
+    "pollenmark",
+    "festivemark",
+    "popstar",
+    "melody",
+    "bear",
+    "babylove",
+    "jbshare",
+    "guiding",
+]
+FLAGS = {"reindeerfetch", "popstar", "bear", "babylove", "guiding"}
+NECTAR = ["comforting", "motivating", "satisfying", "refreshing", "invigorating"]
+TARGET = 397_200_000_000_000
+BASE = 1_366_800_000_000_000
+START = int(datetime(2026, 12, 16, 19, 20, tzinfo=UTC).timestamp())
+
+
+def encode(obj):
+    rate = obj["summary"]["rate_per_s"]
+    raw = json.dumps(obj, separators=(",", ":"), allow_nan=False, default=str)
+    if isinstance(rate, Decimal):
+        raw = raw.replace(f'"rate_per_s":"{rate}"', f'"rate_per_s":{rate}')
+    return raw.encode()
+
+
+def point(t, v):
+    return {"at_s": t, "value": v}
+
+
+def noise_at(i, seed):
+    # Stable integer mix instead of platform-dependent floating noise.
+    x = (i + seed * 3571) * 2654435761 & 0xFFFFFFFF
+    x = ((x ^ (x >> 16)) * 2246822519) & 0xFFFFFFFF
+    return (x ^ (x >> 13)) % 1000
+
+
+def level(k, i, j):
+    noise = noise_at(i, j) % 13
+    if k in FLAGS:
+        return int(noise_at(i // (j - 3), j) < (620 if j == 15 else 370))
+    if k.endswith("boost"):
+        return (
+            max(0, 9 - j * 3 - (i + 17 * j) % 79 // 14) if (i + j * 5) % 83 > 6 else 0
+        )
+    if k == "haste":
+        return min(10, (i % 37) // 3 + noise // 5)
+    if k == "focus":
+        return 10 if i % 71 > 12 else i % 5
+    if k == "bombcombo":
+        return noise + (i * 3 % 31) // 3
+    if k == "balloonaura":
+        return (noise % 4) + (i % 91 == 27) * 14
+    if k == "inspire":
+        return noise % 5 + (i % 57 < 4) * 7
+    return (
+        (1 + noise % 3)
+        if noise_at(i // (3 if j == 13 else 1), j + 18) < 270 + j * 10
+        else 0
+    )
+
+
+def example():
+    w = 3600
+    weights = [
+        32,
+        52,
+        16,
+        151,
+        87,
+        130,
+        48,
+        42,
+        37,
+        8,
+        102,
+        17,
+        45,
+        56,
+        33,
+        34,
+        52,
+        55,
+        18,
+        37,
+        80,
+        94,
+        46,
+        149,
+        35,
+        181,
+        212,
+        7,
+        23,
+        41,
+        52,
+        35,
+        26,
+        38,
+        19,
+        78,
+        40,
+        33,
+        17,
+        162,
+        9,
+        89,
+        50,
+        59,
+        15,
+        114,
+        124,
+        70,
+        95,
+        55,
+        38,
+        36,
+        35,
+        74,
+        29,
+        53,
+        24,
+        219,
+        34,
+        12,
+    ]
+    honey = [
+        point(i * 60, str(BASE + TARGET * sum(weights[:i]) // sum(weights)))
+        for i in range(61)
+    ]
+    bag = []
+    fill = 19
+    for i in range(w):
+        fill = max(0, min(100, fill + noise_at(i, 42) % 17 - 4))
+        if i == 2160 or (i > 2160 and i < 2236):
+            fill = max(0, fill - 10)
+        bag.append(point(i, fill))
+        if fill >= 100 or (fill > 50 and noise_at(i, 44) < 65):
+            fill = noise_at(i, 46) % 28
+    steps = [noise_at(i // 8, 11) + 100 for i in range(165)]
+    panel = [
+        point(
+            (i - 180) * 240,
+            str(
+                BASE
+                - 900_000_000_000_000
+                + 900_000_000_000_000 * sum(steps[:i]) // sum(steps)
+            ),
+        )
+        for i in range(165)
+    ] + [point(q["at_s"] - w, q["value"]) for q in honey[::4]]
+    buffs = [
+        {
+            "key": k,
+            "unit": "flag" if k in FLAGS else "stacks",
+            "samples": [point(i * 6, level(k, i, j)) for i in range(600)],
+        }
+        for j, k in enumerate(TRACKS)
+    ]
+    events = [
+        (0, "gather"),
+        (1120, "other"),
+        (1200, "gather"),
+        (2160, "convert"),
+        (2236, "gather"),
+        (3000, "other"),
+        (3086, "gather"),
+    ]
+    counters = {
+        "tickets_net": -25,
+        "disconnects": 0,
+        "quests": 3,
+        "boss": 1,
+        "bug": 18,
+        "planters": 2,
+        "sprouts": 5,
+        "vicious": 1,
+        "windy": 0,
+    }
+    effects = [
+        {"key": k, "unit": u, "value": v, "at_s": w}
+        for k, u, v in zip(
+            ["clock", "blessing", "bloat", "tideblessing", "mondo"] + NECTAR,
+            ["stacks"] + ["seconds"] * 4 + ["percent"] * 5,
+            [5, 2340, 1860, 960, 410, 84, 79, 82, 95, 97],
+        )
+    ]
+    pots = [
+        {
+            "slot": i,
+            "type_id": i,
+            "field_id": i,
+            "nectar": NECTAR[i - 1],
+            "remaining_s": t,
+            "growth_pct": g,
+            "at_s": w,
+        }
+        for i, (t, g) in enumerate([(1756, 72), (2923, 59), (4608, 34)], 1)
+    ]
+    cov = []
+
+    def add(metric, key=None, n=w):
+        cov.append({"metric": metric, "key": key, "expected_s": n, "observed_s": n})
+
+    for m in ["honey", "bag", "activity", "session", "panel12h"]:
+        add(m)
+    for k in TRACKS:
+        add("buffs", k)
+    for k in counters:
+        add("counters", k)
+    for e in effects:
+        add("effects", e["key"], 1)
+    for i in range(1, 4):
+        add("planters", str(i), 1)
+    add("inventory", "1")
+    return {
+        "schema": "kk.stats/1",
+        "kind": "hour",
+        "report_id": "demo-classic-00001",
+        "run_id": "synthetic-run-0001",
+        "settings_rev": 1,
+        "registry_rev": 1,
+        "session_start": START - 39600,
+        "window_start": START,
+        "window_end": START + w,
+        "observed_at": START + w,
+        "partial": False,
+        "omitted": [],
+        "coverage": cov,
+        "session": {
+            "net": str(TARGET + 900_000_000_000_000),
+            "observed_s": 43200,
+            "phase_s": {
+                "gather": 39160,
+                "convert": 1240,
+                "other": 2800,
+                "paused": 0,
+                "unknown": 0,
+            },
+        },
+        "summary": {
+            "balance": str(BASE + TARGET),
+            "net": str(TARGET),
+            "rate_per_s": round(Decimal(TARGET) / w, 6),
+            "elapsed_s": w,
+            "counters": counters,
+            "effects": effects,
+            "planters": pots,
+        },
+        "graph": {
+            "honey": honey,
+            "bag": bag,
+            "panel12h": panel,
+            "buffs": buffs,
+            "activity": [{"at_s": t, "phase": k} for t, k in events],
+            "inventory": [{"item_id": 1, "net": -25, "gained": 5, "spent": 30}],
+        },
+    }
